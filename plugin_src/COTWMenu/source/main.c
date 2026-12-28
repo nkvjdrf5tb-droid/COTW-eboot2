@@ -293,6 +293,16 @@ static void apply_menu_item(void) {
         return;
     }
 
+    if (g_menuIndex == 9) {
+        show_stats();
+        return;
+    }
+    if (g_menuIndex == 10) {
+        g_menuOpen = false;
+        set_menu_status("MENU CLOSED");
+        return;
+    }
+
     PlayerStats s;
     if (!get_player_stats(&s)) {
         set_menu_status("PLAYER DATA NOT READY - LOAD INTO A RESERVE");
@@ -309,8 +319,6 @@ static void apply_menu_item(void) {
         case 2: value = MAX_PERK_VALUE; address = s.info_address + COTW_PERK_POINTS_OFFSET; break;
         case 3: value = MAX_EXPERIENCE_VALUE; address = s.info_address + COTW_EXPERIENCE_OFFSET; break;
         case 4: value = MAX_LEVEL_VALUE; address = s.info_address + COTW_LEVEL_OFFSET; break;
-        case 9: show_stats(); return;
-        case 10: g_menuOpen = false; set_menu_status("MENU CLOSED"); return;
         default: return;
     }
 
