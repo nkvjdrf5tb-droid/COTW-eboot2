@@ -30,6 +30,7 @@ static const char *const reserve_18_species[] = {"mallard", "eurasian_wigeon", "
 static const char *const reserve_19_species[] = {"mallard", "manitoban_elk", "moose", "woodland_caribou", "prong_horn", "wood_bison", "wood_duck", "northern_pintail", "mountain_goat", "bighorn_sheep", "black_bear", "mule_deer", "snow_goose", "pheasant", "canada_goose", "gray_wolf", "dusky_grouse", "whitetail_deer", "north_american_beaver"};
 static const char *const reserve_20_species[] = {"eurasian_wigeon", "eurasian_woodcock", "fallow_deer", "red_deer", "mountain_hare", "black_grouse", "wild_boar", "wild_haggis", "red_fox", "eurasian_pine_marten", "western_capercaillie", "american_mink", "roe_deer", "european_badger", "sika_deer", "feral_goat", "pheasant", "red_grouse"};
 static const char *const reserve_21_species[] = {"taruca", "western_mountain_coati", "puma", "ocelot", "cinnamon_teal", "collared_peccary", "vicuna", "spectacled_bear", "jaguar", "south_american_tapir", "black_caiman", "whitetail_deer", "capybara", "greater_grison"};
+static const char *const reserve_22_species[] = {"ankole_watusi", "axis_deer", "barasingha", "blackbuck", "desert_bighorn_sheep", "fallow_deer", "nilgai", "pere_davids_deer", "plains_bison", "prong_horn", "rio_grande_turkey", "rockymountain_elk", "sambar", "scimitar_horned_oryx", "whitetail_deer", "wild_hog"};
 static const COTWReserveMeta cotw_reserves[] = {
  {0, "hirsch", reserve_0_species, sizeof(reserve_0_species)/sizeof(reserve_0_species[0])},
  {1, "layton", reserve_1_species, sizeof(reserve_1_species)/sizeof(reserve_1_species[0])},
@@ -50,10 +51,12 @@ static const COTWReserveMeta cotw_reserves[] = {
  {19, "alberta", reserve_19_species, sizeof(reserve_19_species)/sizeof(reserve_19_species[0])},
  {20, "scotland", reserve_20_species, sizeof(reserve_20_species)/sizeof(reserve_20_species[0])},
  {21, "peru", reserve_21_species, sizeof(reserve_21_species)/sizeof(reserve_21_species[0])},
+ {22, "goodnight", reserve_22_species, sizeof(reserve_22_species)/sizeof(reserve_22_species[0])},
 };
 static const COTWSpeciesMeta cotw_species_meta[] = {
  {"american_alligator", 1332442689u, 1332442689u, 0u, 0u, 0.00000f, 0.00000f, 0.00000f, 0.00000f, 3u},
  {"american_mink", 4285494849u, 4285494849u, 0u, 0u, 0.00000f, 0.00000f, 0.00000f, 0.00000f, 3u},
+ {"ankole_watusi", 0u, 0u, 0u, 0u, 0.00000f, 0.00000f, 0.00000f, 0.00000f, 0u},
  {"antelope_jackrabbit", 3301144129u, 3301144129u, 0u, 0u, 0.00000f, 0.00000f, 0.00000f, 0.00000f, 3u},
  {"axis_deer", 4128798273u, 4128798273u, 0u, 0u, 0.00000f, 0.00000f, 0.00000f, 0.00000f, 3u},
  {"banteng", 3301144129u, 4128798273u, 0u, 0u, 0.00000f, 0.00000f, 0.00000f, 0.00000f, 3u},
@@ -130,6 +133,7 @@ static const COTWSpeciesMeta cotw_species_meta[] = {
  {"northern_pintail", 2142205505u, 2142205505u, 0u, 0u, 0.00000f, 0.00000f, 0.00000f, 0.00000f, 3u},
  {"northern_red_muntjac", 34698817u, 34698817u, 0u, 0u, 0.00000f, 0.00000f, 0.00000f, 0.00000f, 3u},
  {"ocelot", 1191867969u, 1191867969u, 0u, 0u, 0.00000f, 0.00000f, 0.00000f, 0.00000f, 3u},
+ {"pere_davids_deer", 0u, 0u, 0u, 0u, 0.00000f, 0.00000f, 0.00000f, 0.00000f, 0u},
  {"pheasant", 1534359105u, 3144447553u, 2965796417u, 0u, 3.37500f, 25.85000f, 0.00000f, 0.00000f, 23u},
  {"plains_bison", 4285494849u, 4285494849u, 0u, 0u, 0.00000f, 0.00000f, 0.00000f, 0.00000f, 3u},
  {"prong_horn", 35223105u, 2361488961u, 0u, 0u, 0.00000f, 0.00000f, 0.00000f, 0.00000f, 3u},
@@ -148,6 +152,7 @@ static const COTWSpeciesMeta cotw_species_meta[] = {
  {"roosevelt_elk", 1593603649u, 3905844801u, 0u, 0u, 0.00000f, 0.00000f, 0.00000f, 0.00000f, 3u},
  {"saltwater_crocodile", 3301144129u, 3301144129u, 0u, 0u, 0.00000f, 0.00000f, 0.00000f, 0.00000f, 3u},
  {"sambar", 3301144129u, 1489663553u, 0u, 0u, 0.00000f, 0.00000f, 0.00000f, 0.00000f, 3u},
+ {"scimitar_horned_oryx", 0u, 0u, 3995301441u, 0u, 221.00000f, 233.12418f, 0.00000f, 0.00000f, 20u},
  {"scrub_hare", 1892972097u, 1892972097u, 0u, 0u, 0.00000f, 0.00000f, 0.00000f, 0.00000f, 3u},
  {"siberian_musk_deer", 3301144129u, 3301144129u, 0u, 0u, 0.00000f, 0.00000f, 0.00000f, 0.00000f, 3u},
  {"sidestriped_jackal", 3547493953u, 3547493953u, 0u, 0u, 0.00000f, 0.00000f, 0.00000f, 0.00000f, 3u},
@@ -160,7 +165,7 @@ static const COTWSpeciesMeta cotw_species_meta[] = {
  {"springbok", 2048620097u, 4218189377u, 0u, 0u, 0.00000f, 0.00000f, 0.00000f, 0.00000f, 3u},
  {"stubble_quail", 1065317953u, 1065317953u, 0u, 0u, 0.00000f, 0.00000f, 0.00000f, 0.00000f, 3u},
  {"tahr", 548959809u, 3301144129u, 655324737u, 0u, 160.50000f, 127.73150f, 60.00000f, 0.00000f, 23u},
- {"taruca", 2674882113u, 2674882113u, 0u, 0u, 78.00000f, 139.44750f, 50.00000f, 0.00000f, 3u},
+ {"taruca", 2674882113u, 2674882113u, 2245490241u, 0u, 78.00000f, 139.44712f, 50.00000f, 0.00000f, 23u},
  {"tibetan_fox", 818181697u, 818181697u, 0u, 0u, 0.00000f, 0.00000f, 0.00000f, 0.00000f, 3u},
  {"tufted_duck", 1334539841u, 2093839937u, 0u, 0u, 0.00000f, 0.00000f, 0.00000f, 0.00000f, 3u},
  {"tundra_bean_goose", 1846965825u, 1846965825u, 0u, 0u, 0.00000f, 0.00000f, 0.00000f, 0.00000f, 3u},
@@ -172,6 +177,7 @@ static const COTWSpeciesMeta cotw_species_meta[] = {
  {"whitetail_deer", 1593603649u, 3576329793u, 3301144129u, 0u, 105.50000f, 469.93950f, 65.00000f, 0.00000f, 23u},
  {"wild_boar", 2409133633u, 1908962881u, 4066866753u, 0u, 251.00000f, 170.00000f, 179.00000f, 0.00000f, 23u},
  {"wild_haggis", 0u, 0u, 0u, 0u, 0.00000f, 0.00000f, 0.00000f, 0.00000f, 0u},
+ {"wild_hog", 0u, 0u, 0u, 0u, 0.00000f, 0.00000f, 0.00000f, 0.00000f, 0u},
  {"wild_turkey", 1264088641u, 1264088641u, 0u, 0u, 0.00000f, 0.00000f, 0.00000f, 0.00000f, 3u},
  {"wild_yak", 348091969u, 348091969u, 0u, 0u, 0.00000f, 0.00000f, 0.00000f, 0.00000f, 3u},
  {"willow_ptarmigan", 1014855233u, 763917889u, 0u, 0u, 0.00000f, 0.00000f, 0.00000f, 0.00000f, 3u},
