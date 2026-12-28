@@ -1,0 +1,1 @@
+Targeted Ghidra decompilation addresses were derived from direct references to in-game command names and player progression metadata in the CUSA08661 v2.11 EBOOT. This workflow skips whole-program analysis and creates only the selected function bodies for inspection.
