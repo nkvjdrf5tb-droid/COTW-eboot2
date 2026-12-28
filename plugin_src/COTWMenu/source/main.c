@@ -31,7 +31,7 @@ static struct proc_info g_procInfo;
 #define COTW_PERK_POINTS_OFFSET 0x18ULL  /* m_PerkPoints at global + 0x380 */
 #define COTW_EXPERIENCE_OFFSET 0x10ULL  /* m_Experience at global + 0x378 */
 
-#define BUTTON_MENU_COMBO (SCE_PAD_BUTTON_L1 | SCE_PAD_BUTTON_R1 | SCE_PAD_BUTTON_OPTIONS)
+#define BUTTON_MENU_COMBO (SCE_PAD_BUTTON_R1 | SCE_PAD_BUTTON_SQUARE)
 #define MAX_MONEY_VALUE 9999999U
 #define MAX_SKILL_VALUE 99U
 #define MAX_PERK_VALUE 99U
@@ -202,7 +202,7 @@ static void draw_menu_overlay(uint32_t *fb, uint32_t pitch, uint32_t width, uint
     }
     overlay_draw_rect(fb, pitch, x + 28, y + panelH - 62, panelW - 56, 1, border);
     overlay_draw_text(fb, pitch, x + 30, y + panelH - 42,
-        "UP/DOWN: SELECT     X: ACTIVATE     CIRCLE: CLOSE     L1+R1+OPTIONS: TOGGLE", muted, panel);
+        "UP/DOWN: SELECT     X: ACTIVATE     CIRCLE: CLOSE     R1+SQUARE: TOGGLE", muted, panel);
 }
 
 static void apply_menu_item(void) {
@@ -313,8 +313,11 @@ static void process_pad_buttons(uint32_t buttons) {
     if (openPressed) {
         g_menuOpen = !g_menuOpen;
         g_menuIndex = 0;
-        if (g_menuOpen) show_menu();
-        else { /* closed */ }
+        if (g_menuOpen) {
+            show_menu();
+            if (!overlay_is_active())
+                Notify(TEX_ICON_SYSTEM, "COTWMenu: R1+Square detected, but framebuffer overlay is not active.");
+        }
     } else if (g_menuOpen) {
         if ((buttons & SCE_PAD_BUTTON_UP) && !(g_previousButtons & SCE_PAD_BUTTON_UP)) {
             g_menuIndex--;
@@ -407,9 +410,9 @@ s32 attr_public plugin_load(s32 argc, const char *argv[]) {
 
     PlayerStats stats;
     if (get_player_stats(&stats)) {
-        Notify(TEX_ICON_SYSTEM, "COTWMenu loaded. Hold L1 + R1 + Options to open.");
+        Notify(TEX_ICON_SYSTEM, "COTWMenu loaded. Press R1 + Square to open.");
     } else {
-        Notify(TEX_ICON_SYSTEM, "COTWMenu loaded. Waiting for player data. Hold L1 + R1 + Options to open.");
+        Notify(TEX_ICON_SYSTEM, "COTWMenu loaded. Waiting for player data. Press R1 + Square to open.");
     }
 
     return 0;
