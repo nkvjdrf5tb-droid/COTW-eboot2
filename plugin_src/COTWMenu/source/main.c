@@ -21,6 +21,7 @@ static Patcher *g_readStateExtPatcher;
 static struct proc_info g_procInfo;
 
 #define COTW_GLOBAL_PTR_OFFSET 0x2efbb50ULL
+#define COTW_PLAYER_INFO_VTABLE_OFFSET 0x2b182f8ULL
 #define COTW_PLAYER_INFO_OFFSET 0x368ULL
 #define COTW_PLAYER_READY_OFFSET 0xec10ULL
 #define COTW_MONEY_OFFSET 0xa0ULL       /* m_Money / m_CashAvailable at global + 0x408 */
@@ -85,6 +86,10 @@ static bool get_player_stats(PlayerStats *stats) {
                    &game_object, sizeof(game_object))) return false;
 
     if (game_object < 0x100000ULL || game_object >= 0x800000000000ULL) return false;
+
+    uint64_t vtable = 0;
+    if (!proc_read(game_object, &vtable, sizeof(vtable))) return false;
+    if (vtable != g_procInfo.base_address + COTW_PLAYER_INFO_VTABLE_OFFSET) return false;
 
     uint8_t ready = 0;
     if (!proc_read(game_object + COTW_PLAYER_READY_OFFSET, &ready, sizeof(ready)) || !ready) {
