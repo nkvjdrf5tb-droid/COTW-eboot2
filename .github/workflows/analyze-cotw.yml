@@ -2,10 +2,6 @@ name: Analyze COTW EBOOT
 
 on:
   workflow_dispatch:
-  push:
-    paths:
-      - 'analysis/**'
-      - '.github/workflows/analyze-cotw.yml'
 
 permissions:
   contents: read
