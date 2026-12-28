@@ -10,7 +10,7 @@ public class DumpTargets extends ghidra.app.script.GhidraScript {
     @Override
     public void run() throws Exception {
         long[] entries = {
-            0x1c4e454L, 0x1c4f140L, 0x1c4f090L, 0x1db6930L, 0x1df9b80L, 0x1e60cb0L,
+            0xa8b4b0L, 0x1c4e454L, 0x1c4f140L, 0x1c4f090L, 0x1db6930L, 0x1df9b80L, 0x1e60cb0L,
             0x1eae1a0L, 0x1daf550L, 0x1dfc600L, 0xa88330L,
             0x1dcd3f0L, 0x1dc9d30L, 0x1e4e4d0L, 0x1dc8310L
         };
