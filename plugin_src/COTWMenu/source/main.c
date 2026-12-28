@@ -180,7 +180,7 @@ static void show_menu(void) {
 
 static void draw_menu_overlay(uint32_t *fb, uint32_t pitch, uint32_t width, uint32_t height) {
     if (!g_menuOpen || !fb || width < 800 || height < 600) return;
-    const int panelW = 700, panelH = 560;
+    const int panelW = 700, panelH = 600;
     const int x = ((int)width - panelW) / 2, y = ((int)height - panelH) / 2;
     const uint32_t panel = OVERLAY_COLOR(13, 22, 28), border = OVERLAY_COLOR(178, 126, 55);
     const uint32_t white = OVERLAY_COLOR(238, 238, 232), muted = OVERLAY_COLOR(160, 174, 174);
