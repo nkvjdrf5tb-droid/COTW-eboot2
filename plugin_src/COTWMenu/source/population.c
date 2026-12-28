@@ -152,7 +152,7 @@ static int write_float_field(uint8_t *data, size_t size, size_t offset,
 
 static int decode_save_payload(const uint8_t *file, size_t file_size,
                                SavePayload *payload) {
-    uint32_t declared_a, declared_b;
+    uint64_t declared_a, declared_b;
     mz_ulong output_size;
     int zresult;
 
@@ -161,14 +161,14 @@ static int decode_save_payload(const uint8_t *file, size_t file_size,
 
     if (file_size >= 32 && memcmp(file, "SAVE", 4) == 0 &&
         memcmp(file + 16, "COMP", 4) == 0) {
-        declared_a = rd32(file + 8);
-        declared_b = rd32(file + 24);
+        declared_a = rd64(file + 8);
+        declared_b = rd64(file + 24);
         if (declared_a == 0 || declared_a != declared_b ||
             declared_a > MAX_POP_FILE_SIZE) return 0;
 
         payload->plain = (uint8_t *)malloc(declared_a);
         if (!payload->plain) return 0;
-        output_size = (uLongf)declared_a;
+        output_size = (mz_ulong)declared_a;
         zresult = mz_uncompress(payload->plain, &output_size,
                              file + 32, (mz_ulong)(file_size - 32));
         if (zresult != MZ_OK || output_size != declared_a) {
@@ -204,7 +204,7 @@ static int encode_save_payload(const SavePayload *payload,
         return 1;
     }
 
-    if (payload->plain_size > UINT32_MAX) return 0;
+    if (payload->plain_size > UINT64_MAX) return 0;
     {
         mz_ulong compressed_size = mz_compressBound((mz_ulong)payload->plain_size);
         uint8_t *compressed = (uint8_t *)malloc((size_t)compressed_size);
@@ -221,8 +221,8 @@ static int encode_save_payload(const SavePayload *payload,
             return 0;
         }
         memcpy(result, payload->header, 32);
-        wr32(result + 8, (uint32_t)payload->plain_size);
-        wr32(result + 24, (uint32_t)payload->plain_size);
+        wr64(result + 8, (uint64_t)payload->plain_size);
+        wr64(result + 24, (uint64_t)payload->plain_size);
         memcpy(result + 32, compressed, (size_t)compressed_size);
         *output = result;
         *output_size = 32u + (size_t)compressed_size;
