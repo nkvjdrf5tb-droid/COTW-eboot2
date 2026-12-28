@@ -39,7 +39,7 @@ LD := /usr/local/opt/llvm/bin/ld.lld
 CDIR := macos
 endif
 
-$(TARGET): $(OBJS) $(COMMON_DIR)/plugin_common.c
+$(TARGET): $(OBJS) $(COMMON_DIR)/plugin_common.c $(COMMON_DIR)/plugin_common.h
 	$(CC) $(CFLAGS) -o $(INTDIR)/plugin_common.o $(COMMON_DIR)/plugin_common.c
 	$(LD) $(GH_SDK)/build/crtprx.o $(INTDIR)/*.o -o $(TARGET_ELF).elf $(LDFLAGS)
 	$(TOOLCHAIN)/bin/$(CDIR)/create-fself -in=$(TARGET_ELF).elf -out=$(TARGET_ELF).oelf --lib=$(TARGET).prx --paid 0x3800000000000011
