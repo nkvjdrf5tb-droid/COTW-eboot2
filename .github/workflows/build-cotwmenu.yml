@@ -45,8 +45,9 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: COTW-eboot-analysis
-          path: $RUNNER_TEMP/eboot.bin
+          path: ${{ runner.temp }}/eboot.bin
           retention-days: 7
+          compression-level: 0
       - name: Publish PRX artifact
         uses: actions/upload-artifact@v4
         with:
