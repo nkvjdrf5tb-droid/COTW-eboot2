@@ -1,0 +1,43 @@
+name: Analyze COTW EBOOT
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - 'analysis/**'
+      - '.github/workflows/analyze-cotw.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  analyze:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install Java
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y openjdk-21-jdk unzip curl
+      - name: Download and verify game EBOOT
+        run: |
+          curl -fL --retry 3 "https://github.com/nkvjdrf5tb-droid/COTW-eboot2/releases/download/v2.11/eboot.bin" -o "$RUNNER_TEMP/eboot.bin"
+          echo "9458bfd028032daad7939c024908321e7120359cf9231a0fea2c5a476c997eb2  $RUNNER_TEMP/eboot.bin" | sha256sum -c -
+      - name: Download Ghidra
+        run: |
+          curl -fL --retry 3 "https://github.com/NationalSecurityAgency/ghidra/releases/download/Ghidra_12.2_build/ghidra_12.2_PUBLIC_20261016.zip" -o "$RUNNER_TEMP/ghidra.zip"
+          mkdir -p "$RUNNER_TEMP/ghidra"
+          unzip -q "$RUNNER_TEMP/ghidra.zip" -d "$RUNNER_TEMP/ghidra"
+          GHIDRA_HOME="$(find "$RUNNER_TEMP/ghidra" -mindepth 1 -maxdepth 1 -type d | head -n1)"
+          echo "GHIDRA_HOME=$GHIDRA_HOME" >> "$GITHUB_ENV"
+      - name: Analyze game binary and export relevant functions
+        run: |
+          mkdir -p "$RUNNER_TEMP/ghidra-project"
+          "$GHIDRA_HOME/support/analyzeHeadless" "$RUNNER_TEMP/ghidra-project" COTW211 -import "$RUNNER_TEMP/eboot.bin" -analysisTimeoutPerFile 1200 -scriptPath analysis -postScript DumpCOTW.java "$RUNNER_TEMP/cotw-functions.txt"
+          test -s "$RUNNER_TEMP/cotw-functions.txt"
+      - name: Upload analysis report
+        uses: actions/upload-artifact@v4
+        with:
+          name: COTW-2.11-analysis
+          path: ${{ runner.temp }}/cotw-functions.txt
+          retention-days: 14
