@@ -54,7 +54,9 @@ static const char *g_menuItems[] = {
     "Max Perk Points",
     "Max Experience",
     "Great Ones + Rare Furs (All Reserves)",
-    "Restore Population Backups",
+    "Give All Weapons",
+    "Give All Ammo",
+    "Restore All Save Backups",
     "Show Player Stats",
     "Close Menu"
 };
@@ -175,12 +177,43 @@ static void apply_menu_item(void) {
     }
 
     if (g_menuIndex == 5) {
+        EquipmentPatchStats equipment;
+        if (profile_give_all_weapons(&equipment)) {
+            Notify(TEX_ICON_SYSTEM,
+                   "Weapons added: %u\nUnlocked: %u\nWeapon records: %u\nBackup saved. Close and reopen game.",
+                   equipment.items_added, equipment.items_unlocked,
+                   equipment.weapon_records_added);
+        } else if (equipment.already_owned > 0) {
+            Notify(TEX_ICON_SYSTEM, "Weapons already owned: %u. No changes needed.",
+                   equipment.already_owned);
+        } else {
+            Notify(TEX_ICON_SYSTEM, "COTWMenu: Player profile not found or unsupported.");
+        }
+        return;
+    }
+
+    if (g_menuIndex == 6) {
+        EquipmentPatchStats equipment;
+        if (profile_give_all_ammo(&equipment)) {
+            Notify(TEX_ICON_SYSTEM,
+                   "Ammo types added: %u\nUnlocked: %u\nBackup saved. Close and reopen game.",
+                   equipment.items_added, equipment.items_unlocked);
+        } else if (equipment.already_owned > 0) {
+            Notify(TEX_ICON_SYSTEM, "Ammo already owned: %u. No changes needed.",
+                   equipment.already_owned);
+        } else {
+            Notify(TEX_ICON_SYSTEM, "COTWMenu: Player profile not found or unsupported.");
+        }
+        return;
+    }
+
+    if (g_menuIndex == 7) {
         PopulationPatchStats population;
         if (population_restore_all(&population)) {
-            Notify(TEX_ICON_SYSTEM, "Restored %u population files from backup.",
+            Notify(TEX_ICON_SYSTEM, "Restored %u save files from backup.",
                    population.files_patched);
         } else {
-            Notify(TEX_ICON_SYSTEM, "COTWMenu: No population backups found.");
+            Notify(TEX_ICON_SYSTEM, "COTWMenu: No save backups found.");
         }
         return;
     }
@@ -200,8 +233,8 @@ static void apply_menu_item(void) {
         case 1: value = MAX_SKILL_VALUE; address = s.info_address + COTW_SKILL_POINTS_OFFSET; break;
         case 2: value = MAX_PERK_VALUE; address = s.info_address + COTW_PERK_POINTS_OFFSET; break;
         case 3: value = MAX_EXPERIENCE_VALUE; address = s.info_address + COTW_EXPERIENCE_OFFSET; break;
-        case 6: show_stats(); return;
-        case 7: g_menuOpen = false; Notify(TEX_ICON_SYSTEM, "COTWMenu closed."); return;
+        case 8: show_stats(); return;
+        case 9: g_menuOpen = false; Notify(TEX_ICON_SYSTEM, "COTWMenu closed."); return;
         default: return;
     }
 
