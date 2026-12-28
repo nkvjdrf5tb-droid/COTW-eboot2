@@ -23,14 +23,22 @@ public class DumpCOTW extends ghidra.app.script.GhidraScript {
             "SetAmmoInfinite", "CConsole", "ConsoleServer", "CommandParser",
             "ExecuteCommand", "m_Cash", "m_Money", "m_Experience",
             "m_SkillPoints", "m_PerkPoints", "m_SkillPointsAvailable",
-            "m_PerkPointsAvailable", "m_CashAvailable"
+            "m_PerkPointsAvailable", "m_CashAvailable",
+            "m_IsGreatOne", "m_FurType", "m_Weight", "m_Score", "m_Gender",
+            "m_SpeciesId", "m_Species", "m_AnimalIdList",
+            "fur_rarity", "animal_rarity_rare", "animal_rarity_very_rare",
+            "animal1_fur_type", "animal1_score", "trophy_variation_index",
+            "variation_index", "is_great_one", "is_great_one_specific",
+            "AnimalPopulationManagerTuning", "SAnimalPopulationManagerSaveData",
+            "SAnimalPopulationReserveSaveData", "SAnimalPopulationSaveData",
+            "SAnimalGroupSaveData", "SAnimalSaveData", "animal_population"
         };
         DecompInterface decomp = new DecompInterface();
         decomp.openProgram(currentProgram);
         Set<String> dumped = new HashSet<String>();
         try (FileWriter out = new FileWriter(getScriptArgs()[0])) {
             DataIterator it = currentProgram.getListing().getDefinedData(true);
-            while (it.hasNext() && !monitor.isCancelled() && dumped.size() < 30) {
+            while (it.hasNext() && !monitor.isCancelled() && dumped.size() < 80) {
                 Data data = it.next();
                 Object raw = data.getValue();
                 String value = raw == null ? data.getDefaultValueRepresentation() : raw.toString();
@@ -48,7 +56,7 @@ public class DumpCOTW extends ghidra.app.script.GhidraScript {
                     Reference ref = refs.next();
                     Function fn = currentProgram.getFunctionManager().getFunctionContaining(ref.getFromAddress());
                     if (fn == null) continue;
-                    if (dumped.size() >= 30) break;
+                    if (dumped.size() >= 80) break;
                     String key = fn.getEntryPoint().toString();
                     if (!dumped.add(key)) continue;
                     out.write("\n--- FUNCTION " + key + " " + fn.getName() + " ---\n");
