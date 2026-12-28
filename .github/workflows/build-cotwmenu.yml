@@ -15,6 +15,10 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+      - name: Download and verify game EBOOT
+        run: |
+          curl -fL --retry 3 "https://github.com/nkvjdrf5tb-droid/COTW-eboot2/releases/download/v2.11/eboot.bin" -o "$RUNNER_TEMP/eboot.bin"
+          echo "9458bfd028032daad7939c024908321e7120359cf9231a0fea2c5a476c997eb2  $RUNNER_TEMP/eboot.bin" | sha256sum -c -
       - name: Install build dependencies
         run: |
           sudo apt-get update
@@ -37,6 +41,12 @@ jobs:
         run: make -C "$GOLDHEN_SDK" OO_PS4_TOOLCHAIN="$OO_PS4_TOOLCHAIN"
       - name: Build COTWMenu
         run: make -C plugin_src/COTWMenu OO_PS4_TOOLCHAIN="$OO_PS4_TOOLCHAIN" GOLDHEN_SDK="$GOLDHEN_SDK"
+      - name: Publish EBOOT analysis input
+        uses: actions/upload-artifact@v4
+        with:
+          name: COTW-eboot-analysis
+          path: $RUNNER_TEMP/eboot.bin
+          retention-days: 7
       - name: Publish PRX artifact
         uses: actions/upload-artifact@v4
         with:
