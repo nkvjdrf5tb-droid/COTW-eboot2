@@ -50,12 +50,13 @@ public class DumpCOTW extends ghidra.app.script.GhidraScript {
                     Reference ref = refs.next();
                     Function fn = currentProgram.getFunctionManager().getFunctionContaining(ref.getFromAddress());
                     if (fn == null) continue;
+                    if (dumped.size() >= 80) break;
                     String key = fn.getEntryPoint().toString();
                     if (!dumped.add(key)) continue;
                     out.write("\n--- FUNCTION " + key + " " + fn.getName() + " ---\n");
                     out.write("REFERENCED AT " + ref.getFromAddress() + "\n");
                     DecompileResults result = decomp.decompileFunction(fn, 90, monitor);
-                    if (result != null && result.decompiledFunctionCompleted()) {
+                    if (result != null && result.decompileCompleted()) {
                         out.write(result.getDecompiledFunction().getC());
                     } else {
                         out.write("DECOMPILE FAILED: " + (result == null ? "null" : result.getErrorMessage()));
