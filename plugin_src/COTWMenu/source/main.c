@@ -145,7 +145,7 @@ static bool save_file_edits_allowed(void) {
 
     if (ready != 0) {
         Notify(TEX_ICON_SYSTEM,
-               "COTWMenu: Return to the main menu before editing save files.");
+               "COTWMenu: Restart the game, then edit saves before loading a reserve.");
         return false;
     }
     return true;
