@@ -612,4 +612,6 @@ extern "C"
 #include "miniz_common.h"
 #include "miniz_tdef.h"
 #include "miniz_tinfl.h"
+#if !defined(MINIZ_NO_ARCHIVE_APIS)
 #include "miniz_zip.h"
+#endif
