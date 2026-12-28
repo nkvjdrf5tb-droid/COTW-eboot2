@@ -120,6 +120,37 @@ static bool get_player_stats(PlayerStats *stats) {
     return true;
 }
 
+static bool save_file_edits_allowed(void) {
+    if (!g_procInfo.base_address) {
+        Notify(TEX_ICON_SYSTEM, "COTWMenu: Cannot verify the game state; save edit blocked.");
+        return false;
+    }
+
+    uint64_t game_object = 0;
+    if (!proc_read(g_procInfo.base_address + COTW_GLOBAL_PTR_OFFSET,
+                   &game_object, sizeof(game_object)) ||
+        game_object < 0x100000ULL || game_object >= 0x800000000000ULL) {
+        Notify(TEX_ICON_SYSTEM, "COTWMenu: Cannot verify the game state; save edit blocked.");
+        return false;
+    }
+
+    uint64_t vtable = 0;
+    uint8_t ready = 1;
+    if (!proc_read(game_object, &vtable, sizeof(vtable)) ||
+        vtable != g_procInfo.base_address + COTW_PLAYER_INFO_VTABLE_OFFSET ||
+        !proc_read(game_object + COTW_PLAYER_READY_OFFSET, &ready, sizeof(ready))) {
+        Notify(TEX_ICON_SYSTEM, "COTWMenu: Cannot verify the game state; save edit blocked.");
+        return false;
+    }
+
+    if (ready != 0) {
+        Notify(TEX_ICON_SYSTEM,
+               "COTWMenu: Return to the main menu before editing save files.");
+        return false;
+    }
+    return true;
+}
+
 static void show_stats(void) {
     PlayerStats s;
     if (!get_player_stats(&s)) {
@@ -158,6 +189,7 @@ static void show_menu(void) {
 
 static void apply_menu_item(void) {
     if (g_menuIndex == 4) {
+        if (!save_file_edits_allowed()) return;
         PopulationPatchStats population;
         if (population_patch_all(POPULATION_PATCH_RARE | POPULATION_PATCH_GREAT_ONES,
                                  &population)) {
@@ -177,6 +209,7 @@ static void apply_menu_item(void) {
     }
 
     if (g_menuIndex == 5) {
+        if (!save_file_edits_allowed()) return;
         EquipmentPatchStats equipment;
         if (profile_give_all_weapons(&equipment)) {
             Notify(TEX_ICON_SYSTEM,
@@ -193,6 +226,7 @@ static void apply_menu_item(void) {
     }
 
     if (g_menuIndex == 6) {
+        if (!save_file_edits_allowed()) return;
         EquipmentPatchStats equipment;
         if (profile_give_all_ammo(&equipment)) {
             Notify(TEX_ICON_SYSTEM,
@@ -209,6 +243,7 @@ static void apply_menu_item(void) {
     }
 
     if (g_menuIndex == 7) {
+        if (!save_file_edits_allowed()) return;
         PopulationPatchStats population;
         if (population_restore_all(&population)) {
             Notify(TEX_ICON_SYSTEM, "Restored %u save files from backup.",
