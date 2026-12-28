@@ -19,10 +19,13 @@ jobs:
         run: |
           curl -fL --retry 3 "https://github.com/nkvjdrf5tb-droid/COTW-eboot2/releases/download/v2.11/eboot.bin" -o "$RUNNER_TEMP/eboot.bin"
           echo "9458bfd028032daad7939c024908321e7120359cf9231a0fea2c5a476c997eb2  $RUNNER_TEMP/eboot.bin" | sha256sum -c -
-      - name: Install build dependencies
+      - name: Verify preinstalled build dependencies
         run: |
-          sudo apt-get update
-          sudo apt-get install -y clang lld llvm make git curl
+          clang --version
+          ld.lld --version
+          make --version
+          git --version
+          curl --version
       - name: Download OpenOrbis toolchain
         run: |
           mkdir -p "$RUNNER_TEMP/oo"
