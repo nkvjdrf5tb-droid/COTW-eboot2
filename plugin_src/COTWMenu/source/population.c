@@ -974,7 +974,7 @@ static int add_profile_equipment(AdfFile *adf, const COTWEquipmentMeta *items,
         vital_distance_m = find_member(adf, weapon_element->hash,
                                        "FurthestVitalOrganShotDistance");
         if (!weapon_hash_m || !purchase_time_m || !vital_distance_m ||
-            weapon_hash_m->size != 4u || purchase_time_m->size != 8u ||
+            weapon_hash_m->size != 4u || purchase_time_m->size != 4u ||
             vital_distance_m->size != 4u) return 0;
     }
 
@@ -1038,7 +1038,7 @@ static int add_profile_equipment(AdfFile *adf, const COTWEquipmentMeta *items,
                     uint8_t *entry = (uint8_t *)adf->data + entry_at;
                     memset(entry, 0, weapon_data_stride);
                     wr32(entry + weapon_hash_m->offset, item->hash);
-                    wr64(entry + purchase_time_m->offset, (uint64_t)time(NULL));
+                    wr32(entry + purchase_time_m->offset, (uint32_t)time(NULL));
                     write_float_field(entry, weapon_data_stride,
                                       vital_distance_m->offset, -1.0f);
                     changed++;
