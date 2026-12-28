@@ -23,10 +23,10 @@ static struct proc_info g_procInfo;
 #define COTW_GLOBAL_PTR_OFFSET 0x2efbb50ULL
 #define COTW_PLAYER_INFO_OFFSET 0x368ULL
 #define COTW_PLAYER_READY_OFFSET 0xec10ULL
-#define COTW_MONEY_OFFSET 0x0cULL
-#define COTW_SKILL_POINTS_OFFSET 0x18ULL
-#define COTW_PERK_POINTS_OFFSET 0x1cULL
-#define COTW_EXPERIENCE_OFFSET 0xa0ULL
+#define COTW_MONEY_OFFSET 0xa0ULL       /* m_Money / m_CashAvailable at global + 0x408 */
+#define COTW_SKILL_POINTS_OFFSET 0x14ULL /* m_SkillPoints at global + 0x37c */
+#define COTW_PERK_POINTS_OFFSET 0x18ULL  /* m_PerkPoints at global + 0x380 */
+#define COTW_EXPERIENCE_OFFSET 0x10ULL  /* m_Experience at global + 0x378 */
 
 #define BUTTON_MENU_COMBO (SCE_PAD_BUTTON_L1 | SCE_PAD_BUTTON_R1 | SCE_PAD_BUTTON_OPTIONS)
 #define MAX_MONEY_VALUE 9999999U
