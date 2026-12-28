@@ -1,19 +1,236 @@
 #include <stdio.h>
 #include <stdint.h>
+#include <stdbool.h>
 #include <string.h>
+#include <stdlib.h>
 #include "plugin_common.h"
-#include <Common.h>
+#include "Common.h"
+#include <Patcher.h>
+#include "pad.h"
 
 attr_public const char *g_pluginName = "COTWMenu";
-attr_public const char *g_pluginDesc = "theHunter: Call of the Wild menu framework";
+attr_public const char *g_pluginDesc = "theHunter: Call of the Wild mod menu";
 attr_public const char *g_pluginAuth = "COTWMenu project";
 attr_public uint32_t g_pluginVersion = 0x00000100;
 
+HOOK_INIT(scePadRead);
+HOOK_INIT(scePadReadState);
+
+static Patcher *g_readExtPatcher;
+static Patcher *g_readStateExtPatcher;
 static struct proc_info g_procInfo;
 
-int32_t attr_public plugin_load(int32_t argc, const char *argv[]) {
+#define COTW_GLOBAL_PTR_OFFSET 0x2efbb50ULL
+#define COTW_PLAYER_INFO_OFFSET 0x368ULL
+#define COTW_PLAYER_READY_OFFSET 0xec10ULL
+#define COTW_MONEY_OFFSET 0x0cULL
+#define COTW_SKILL_POINTS_OFFSET 0x18ULL
+#define COTW_PERK_POINTS_OFFSET 0x1cULL
+#define COTW_EXPERIENCE_OFFSET 0xa0ULL
+
+#define BUTTON_MENU_COMBO (SCE_PAD_BUTTON_L1 | SCE_PAD_BUTTON_R1 | SCE_PAD_BUTTON_OPTIONS)
+#define MAX_MONEY_VALUE 9999999U
+#define MAX_SKILL_VALUE 99U
+#define MAX_PERK_VALUE 99U
+#define MAX_EXPERIENCE_VALUE 9999999U
+
+typedef struct {
+    uint64_t info_address;
+    uint32_t money;
+    uint32_t skill_points;
+    uint32_t perk_points;
+    uint32_t experience;
+} PlayerStats;
+
+static bool g_menuOpen = false;
+static int g_menuIndex = 0;
+static uint32_t g_previousButtons = 0;
+
+static const char *g_menuItems[] = {
+    "Max Money",
+    "Max Skill Points",
+    "Max Perk Points",
+    "Max Experience",
+    "Show Player Stats",
+    "Close Menu"
+};
+
+static bool proc_read(uint64_t address, void *data, uint64_t length) {
+    if (!address || !data || !length) return false;
+    struct proc_rw rw;
+    memset(&rw, 0, sizeof(rw));
+    rw.address = address;
+    rw.data = data;
+    rw.length = length;
+    rw.write_flags = 0;
+    return sys_sdk_proc_rw(&rw) == 0;
+}
+
+static bool proc_write(uint64_t address, const void *data, uint64_t length) {
+    if (!address || !data || !length) return false;
+    struct proc_rw rw;
+    memset(&rw, 0, sizeof(rw));
+    rw.address = address;
+    rw.data = (void *)data;
+    rw.length = length;
+    rw.write_flags = 1;
+    return sys_sdk_proc_rw(&rw) == 0;
+}
+
+static bool get_player_stats(PlayerStats *stats) {
+    if (!stats || !g_procInfo.base_address) return false;
+
+    uint64_t game_object = 0;
+    if (!proc_read(g_procInfo.base_address + COTW_GLOBAL_PTR_OFFSET,
+                   &game_object, sizeof(game_object))) return false;
+
+    if (game_object < 0x100000000ULL || game_object >= 0x800000000000ULL) return false;
+
+    uint8_t ready = 0;
+    if (!proc_read(game_object + COTW_PLAYER_READY_OFFSET, &ready, sizeof(ready)) || !ready) {
+        return false;
+    }
+
+    uint64_t info = game_object + COTW_PLAYER_INFO_OFFSET;
+    PlayerStats current;
+    memset(&current, 0, sizeof(current));
+    current.info_address = info;
+
+    if (!proc_read(info + COTW_MONEY_OFFSET, &current.money, sizeof(current.money))) return false;
+    if (!proc_read(info + COTW_SKILL_POINTS_OFFSET, &current.skill_points, sizeof(current.skill_points))) return false;
+    if (!proc_read(info + COTW_PERK_POINTS_OFFSET, &current.perk_points, sizeof(current.perk_points))) return false;
+    if (!proc_read(info + COTW_EXPERIENCE_OFFSET, &current.experience, sizeof(current.experience))) return false;
+
+    if (current.money > 1000000000U ||
+        current.skill_points > 1000000U ||
+        current.perk_points > 1000000U ||
+        current.experience > 2000000000U) return false;
+
+    *stats = current;
+    return true;
+}
+
+static void show_stats(void) {
+    PlayerStats s;
+    if (!get_player_stats(&s)) {
+        Notify(TEX_ICON_SYSTEM, "COTWMenu: Player data is not ready.");
+        return;
+    }
+    Notify(TEX_ICON_SYSTEM,
+           "COTWMenu Player Stats\nMoney: %u\nSkill Points: %u\nPerk Points: %u\nXP: %u",
+           s.money, s.skill_points, s.perk_points, s.experience);
+}
+
+static void show_menu(void) {
+    char message[512];
+    size_t used = 0;
+    PlayerStats s;
+
+    used += snprintf(message + used, sizeof(message) - used, "COTWMenu 2.11\n");
+    if (get_player_stats(&s)) {
+        used += snprintf(message + used, sizeof(message) - used,
+                         "Money: %u | Skill: %u | Perk: %u\n",
+                         s.money, s.skill_points, s.perk_points);
+    } else {
+        used += snprintf(message + used, sizeof(message) - used, "Player data not ready\n");
+    }
+
+    int count = (int)(sizeof(g_menuItems) / sizeof(g_menuItems[0]));
+    if (g_menuIndex < 0) g_menuIndex = 0;
+    if (g_menuIndex >= count) g_menuIndex = count - 1;
+
+    for (int i = 0; i < count && used < sizeof(message) - 40; i++) {
+        used += snprintf(message + used, sizeof(message) - used, "%s%s\n",
+                         i == g_menuIndex ? "> " : "  ", g_menuItems[i]);
+    }
+    Notify(TEX_ICON_SYSTEM, "%s", message);
+}
+
+static void apply_menu_item(void) {
+    PlayerStats s;
+    if (!get_player_stats(&s)) {
+        Notify(TEX_ICON_SYSTEM, "COTWMenu: Player data is not ready.");
+        return;
+    }
+
+    uint32_t value = 0;
+    uint64_t address = 0;
+    const char *label = g_menuItems[g_menuIndex];
+
+    switch (g_menuIndex) {
+        case 0: value = MAX_MONEY_VALUE; address = s.info_address + COTW_MONEY_OFFSET; break;
+        case 1: value = MAX_SKILL_VALUE; address = s.info_address + COTW_SKILL_POINTS_OFFSET; break;
+        case 2: value = MAX_PERK_VALUE; address = s.info_address + COTW_PERK_POINTS_OFFSET; break;
+        case 3: value = MAX_EXPERIENCE_VALUE; address = s.info_address + COTW_EXPERIENCE_OFFSET; break;
+        case 4: show_stats(); return;
+        case 5: g_menuOpen = false; Notify(TEX_ICON_SYSTEM, "COTWMenu closed."); return;
+        default: return;
+    }
+
+    if (!proc_write(address, &value, sizeof(value))) {
+        Notify(TEX_ICON_SYSTEM, "COTWMenu: Could not write %s.", label);
+        return;
+    }
+
+    PlayerStats after;
+    if (get_player_stats(&after)) {
+        Notify(TEX_ICON_SYSTEM, "%s set.\nMoney: %u\nSkill: %u\nPerk: %u\nXP: %u",
+               label, after.money, after.skill_points, after.perk_points, after.experience);
+    } else {
+        Notify(TEX_ICON_SYSTEM, "%s applied.", label);
+    }
+}
+
+static void process_pad_buttons(uint32_t buttons) {
+    bool openPressed = ((buttons & BUTTON_MENU_COMBO) == BUTTON_MENU_COMBO) &&
+                       ((g_previousButtons & BUTTON_MENU_COMBO) != BUTTON_MENU_COMBO);
+
+    if (openPressed) {
+        g_menuOpen = !g_menuOpen;
+        g_menuIndex = 0;
+        if (g_menuOpen) show_menu();
+        else Notify(TEX_ICON_SYSTEM, "COTWMenu closed.");
+    } else if (g_menuOpen) {
+        if ((buttons & SCE_PAD_BUTTON_UP) && !(g_previousButtons & SCE_PAD_BUTTON_UP)) {
+            g_menuIndex--;
+            if (g_menuIndex < 0) g_menuIndex = (int)(sizeof(g_menuItems) / sizeof(g_menuItems[0])) - 1;
+            show_menu();
+        } else if ((buttons & SCE_PAD_BUTTON_DOWN) && !(g_previousButtons & SCE_PAD_BUTTON_DOWN)) {
+            g_menuIndex++;
+            if (g_menuIndex >= (int)(sizeof(g_menuItems) / sizeof(g_menuItems[0]))) g_menuIndex = 0;
+            show_menu();
+        } else if ((buttons & SCE_PAD_BUTTON_CROSS) && !(g_previousButtons & SCE_PAD_BUTTON_CROSS)) {
+            apply_menu_item();
+            if (g_menuOpen) show_menu();
+        } else if ((buttons & SCE_PAD_BUTTON_CIRCLE) && !(g_previousButtons & SCE_PAD_BUTTON_CIRCLE)) {
+            g_menuOpen = false;
+            Notify(TEX_ICON_SYSTEM, "COTWMenu closed.");
+        }
+    }
+
+    g_previousButtons = buttons;
+}
+
+int32_t scePadRead_hook(int32_t handle, ScePadData *data, int32_t num) {
+    int32_t ret = scePadReadExt(handle, data, num);
+    if (ret > 0 && data) {
+        for (int i = 0; i < ret; i++) process_pad_buttons(data[i].buttons);
+    }
+    return ret;
+}
+
+int32_t scePadReadState_hook(int32_t handle, ScePadData *data) {
+    int32_t ret = scePadReadStateExt(handle, data);
+    if (ret != 0 || !data) return ret;
+    process_pad_buttons(data->buttons);
+    return ret;
+}
+
+s32 attr_public plugin_load(s32 argc, const char *argv[]) {
+    final_printf("[COTWMenu] Loading plugin.\n");
+
     if (sys_sdk_proc_info(&g_procInfo) != 0) {
-        final_printf("[COTWMenu] Could not read process information; refusing to initialize.\n");
+        final_printf("[COTWMenu] Could not read process information.\n");
         return -1;
     }
 
@@ -22,21 +239,67 @@ int32_t attr_public plugin_load(int32_t argc, const char *argv[]) {
         return -1;
     }
 
-    final_printf("[COTWMenu] Loaded for %s version %s at 0x%lx\n",
-        g_procInfo.titleid, g_procInfo.version, g_procInfo.base_address);
-    Notify(TEX_ICON_SYSTEM, "COTWMenu framework loaded - game build verified before patches");
+    if (strncmp(g_procInfo.version, "02.11", 5) != 0 &&
+        strncmp(g_procInfo.version, "2.11", 4) != 0) {
+        final_printf("[COTWMenu] Unsupported game version: %s\n", g_procInfo.version);
+        return -1;
+    }
+
+    char module[256];
+    snprintf(module, sizeof(module), "/%s/common/lib/%s",
+             sceKernelGetFsSandboxRandomWord(), "libScePad.sprx");
+    int handle = 0;
+    sys_dynlib_load_prx(module, &handle);
+
+    g_readExtPatcher = (Patcher *)malloc(sizeof(Patcher));
+    g_readStateExtPatcher = (Patcher *)malloc(sizeof(Patcher));
+    if (!g_readExtPatcher || !g_readStateExtPatcher) {
+        free(g_readExtPatcher);
+        free(g_readStateExtPatcher);
+        g_readExtPatcher = NULL;
+        g_readStateExtPatcher = NULL;
+        return -1;
+    }
+
+    Patcher_Construct(g_readExtPatcher);
+    Patcher_Construct(g_readStateExtPatcher);
+
+    uint8_t patchRead[5] = {0x31, 0xC9, 0x90, 0x90, 0x90};
+    uint8_t patchReadState[5] = {0x31, 0xD2, 0x90, 0x90, 0x90};
+    Patcher_Install_Patch(g_readExtPatcher, (uint64_t)scePadReadExt, patchRead, sizeof(patchRead));
+    Patcher_Install_Patch(g_readStateExtPatcher, (uint64_t)scePadReadStateExt, patchReadState, sizeof(patchReadState));
+
+    HOOK32(scePadRead);
+    HOOK32(scePadReadState);
+
+    PlayerStats stats;
+    if (get_player_stats(&stats)) {
+        Notify(TEX_ICON_SYSTEM, "COTWMenu loaded. Hold L1 + R1 + Options to open.");
+    } else {
+        Notify(TEX_ICON_SYSTEM, "COTWMenu loaded. Waiting for player data. Hold L1 + R1 + Options to open.");
+    }
+
     return 0;
 }
 
-int32_t attr_public plugin_unload(int32_t argc, const char *argv[]) {
+s32 attr_public plugin_unload(s32 argc, const char *argv[]) {
+    UNHOOK(scePadRead);
+    UNHOOK(scePadReadState);
+
+    if (g_readExtPatcher) {
+        Patcher_Destroy(g_readExtPatcher);
+        free(g_readExtPatcher);
+        g_readExtPatcher = NULL;
+    }
+    if (g_readStateExtPatcher) {
+        Patcher_Destroy(g_readStateExtPatcher);
+        free(g_readStateExtPatcher);
+        g_readStateExtPatcher = NULL;
+    }
+
     final_printf("[COTWMenu] Unloaded.\n");
     return 0;
 }
 
-s32 attr_module_hidden module_start(s64 argc, const void *args) {
-    return 0;
-}
-
-s32 attr_module_hidden module_stop(s64 argc, const void *args) {
-    return 0;
-}
+s32 attr_module_hidden module_start(s64 argc, const void *args) { return 0; }
+s32 attr_module_hidden module_stop(s64 argc, const void *args) { return 0; }
