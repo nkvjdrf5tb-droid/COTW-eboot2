@@ -587,18 +587,15 @@ void overlay_draw_rect(uint32_t *fb, uint32_t pitch,
 void overlay_draw_char(uint32_t *fb, uint32_t pitch,
                        int x, int y, char ch, uint32_t fg, uint32_t bg)
 {
-    (void)pitch;
+    (void)pitch; (void)bg;
     uint8_t idx = (uint8_t)ch;
     if (idx > 127) idx = '?';
-
     const uint8_t *glyph = font8x8_basic[idx];
-
     for (int row = 0; row < 8; row++) {
         uint8_t bits = glyph[row];
         for (int col = 0; col < 8; col++) {
-            /* MSB = leftmost pixel */
-            uint32_t color = (bits & (0x80 >> col)) ? fg : bg;
-            overlay_put_pixel(fb, x + col, y + row, color);
+            if (bits & (0x80 >> col))
+                overlay_put_pixel(fb, x + col, y + row, fg);
         }
     }
 }
@@ -607,11 +604,11 @@ void overlay_draw_text(uint32_t *fb, uint32_t pitch,
                        int x, int y, const char *str,
                        uint32_t fg, uint32_t bg)
 {
-    (void)pitch;
+    (void)pitch; (void)bg;
     if (!str) return;
     int cx = x;
     while (*str) {
-        overlay_draw_char(fb, pitch, cx, y, *str, fg, bg);
+        overlay_draw_char(fb, pitch, cx, y, *str, fg, 0);
         cx += 8;
         str++;
     }
@@ -642,7 +639,7 @@ void overlay_put_pixel_ext(uint32_t *fb, int x, int y, uint32_t color)
 void overlay_draw_char_2x(uint32_t *fb, uint32_t pitch,
                           int x, int y, char ch, uint32_t fg, uint32_t bg)
 {
-    (void)pitch;
+    (void)pitch; (void)bg;
     uint8_t idx = (uint8_t)ch;
     if (idx > 127) idx = '?';
 
@@ -677,17 +674,17 @@ void overlay_draw_char_2x(uint32_t *fb, uint32_t pitch,
 
                 /* Span 0: pixels 0-7 (glyph cols 0-3, each doubled) */
                 uint32_t b0 = tile_span_offset(ux0, uy, pix_y, mtY, mtRow);
-                fb[b0 + 0] = c[0]; fb[b0 + 1] = c[0];
-                fb[b0 + 2] = c[1]; fb[b0 + 3] = c[1];
-                fb[b0 + 8] = c[2]; fb[b0 + 9] = c[2];
-                fb[b0 + 10] = c[3]; fb[b0 + 11] = c[3];
+                if (bits & 0x80) { fb[b0+0]=c[0]; fb[b0+1]=c[0]; }
+                if (bits & 0x40) { fb[b0+2]=c[1]; fb[b0+3]=c[1]; }
+                if (bits & 0x20) { fb[b0+8]=c[2]; fb[b0+9]=c[2]; }
+                if (bits & 0x10) { fb[b0+10]=c[3]; fb[b0+11]=c[3]; }
 
                 /* Span 1: pixels 8-15 (glyph cols 4-7, each doubled) */
                 uint32_t b1 = tile_span_offset(ux0 + 8, uy, pix_y, mtY, mtRow);
-                fb[b1 + 0] = c[4]; fb[b1 + 1] = c[4];
-                fb[b1 + 2] = c[5]; fb[b1 + 3] = c[5];
-                fb[b1 + 8] = c[6]; fb[b1 + 9] = c[6];
-                fb[b1 + 10] = c[7]; fb[b1 + 11] = c[7];
+                if (bits & 0x08) { fb[b1+0]=c[4]; fb[b1+1]=c[4]; }
+                if (bits & 0x04) { fb[b1+2]=c[5]; fb[b1+3]=c[5]; }
+                if (bits & 0x02) { fb[b1+8]=c[6]; fb[b1+9]=c[6]; }
+                if (bits & 0x01) { fb[b1+10]=c[7]; fb[b1+11]=c[7]; }
             }
         }
     } else {
@@ -698,10 +695,12 @@ void overlay_draw_char_2x(uint32_t *fb, uint32_t pitch,
                 uint32_t color = (bits & (0x80 >> col)) ? fg : bg;
                 int px = x + col * 2;
                 int py = y + row * 2;
-                overlay_put_pixel(fb, px,     py,     color);
-                overlay_put_pixel(fb, px + 1, py,     color);
-                overlay_put_pixel(fb, px,     py + 1, color);
-                overlay_put_pixel(fb, px + 1, py + 1, color);
+                if (bits & (0x80 >> col)) {
+                    overlay_put_pixel(fb, px,     py,     color);
+                    overlay_put_pixel(fb, px + 1, py,     color);
+                    overlay_put_pixel(fb, px,     py + 1, color);
+                    overlay_put_pixel(fb, px + 1, py + 1, color);
+                }
             }
         }
     }
@@ -711,11 +710,11 @@ void overlay_draw_text_2x(uint32_t *fb, uint32_t pitch,
                           int x, int y, const char *str,
                           uint32_t fg, uint32_t bg)
 {
-    (void)pitch;
+    (void)pitch; (void)bg;
     if (!str) return;
     int cx = x;
     while (*str) {
-        overlay_draw_char_2x(fb, pitch, cx, y, *str, fg, bg);
+        overlay_draw_char_2x(fb, pitch, cx, y, *str, fg, 0);
         cx += 16;
         str++;
     }
