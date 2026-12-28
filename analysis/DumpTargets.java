@@ -27,6 +27,9 @@ public class DumpTargets extends ghidra.app.script.GhidraScript {
             0x1891010L, 0x1891520L, 0x1891540L, 0x1899b10L, 0x1899c10L, 0x1899d10L,
             0x1972960L, 0x1898270L,
             0x19274e0L, 0x1927dd0L, 0x1927df0L, 0x19284a0L, 0x1928770L, 0x1928830L,
+            0x14c1750L, 0x14c18e0L, 0x14c1900L, 0x14c1960L, 0x14c1a30L,
+            0x14c1ae0L, 0x14c1af0L, 0x14c1b00L, 0x14c1b10L, 0x14c1b20L,
+            0x14c1c70L, 0x14c2110L, 0x14c2120L, 0x14c2140L, 0x14c2150L, 0x14c2300L,
         };
         DecompInterface decomp = new DecompInterface();
         decomp.openProgram(currentProgram);
