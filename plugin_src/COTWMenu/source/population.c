@@ -461,26 +461,13 @@ static void candidate_add(AnimalCandidate *best, AnimalCandidate *second,
     }
 }
 
-static const char *reserve22_species_from_hash(uint32_t hash) {
-    switch (hash) {
-        case 0x08d561a7u: return "fallow_deer";
-        case 0x16272898u: return "rio_grande_turkey";
-        case 0x2d30b3ceu: return "prong_horn";
-        case 0x4788fa31u: return "pere_davids_deer";
-        case 0x515d01c1u: return "wild_hog";
-        case 0x671d4603u: return "blackbuck";
-        case 0x6afee60du: return "nilgai";
-        case 0x8ff3825fu: return "sambar";
-        case 0xa422c7f7u: return "barasingha";
-        case 0xb1edae05u: return "ankole_watusi";
-        case 0xb99fe58fu: return "rockymountain_elk";
-        case 0xbb3667f2u: return "scimitar_horned_oryx";
-        case 0xbe4b71ccu: return "desert_bighorn_sheep";
-        case 0xcb0da701u: return "axis_deer";
-        case 0xd9ca14cau: return "plains_bison";
-        case 0xfc491917u: return "whitetail_deer";
-        default: return NULL;
+static const char *species_from_name_hash(uint32_t hash) {
+    size_t i;
+    for (i = 0; i < COTW_SPECIES_HASH_COUNT; i++) {
+        if (cotw_species_hashes[i].hash == hash)
+            return cotw_species_hashes[i].name;
     }
+    return NULL;
 }
 
 static int patch_animal_data(AdfFile *adf, const COTWReserveMeta *reserve,
@@ -521,6 +508,7 @@ static int patch_animal_data(AdfFile *adf, const COTWReserveMeta *reserve,
     name_hash = find_member(adf, population_type->hash, "NameHashId");
 
     if ((reserve->id == 22 && (!name_hash || name_hash->size != 4u)) ||
+        (name_hash && name_hash->size != 4u) ||
         !gender || !weight || !score || !seed ||
         gender->size > 4u || weight->size != 4u ||
         score->size != 4u || seed->size != 4u ||
@@ -550,13 +538,15 @@ static int patch_animal_data(AdfFile *adf, const COTWReserveMeta *reserve,
         int made_go_male = 0, made_go_female = 0;
         size_t g;
 
-        if (reserve->id == 22) {
+        if (name_hash) {
             uint32_t name_hash_value = 0;
+            const char *mapped_species;
             if (!read_int_field(adf->data, adf->size,
                                 population_at + name_hash->offset,
                                 name_hash->size, &name_hash_value)) return 0;
-            species_name = reserve22_species_from_hash(name_hash_value);
-            if (!species_name) continue;
+            mapped_species = species_from_name_hash(name_hash_value);
+            if (mapped_species) species_name = mapped_species;
+            else if (reserve->id == 22) continue;
         }
         meta = find_species_meta(species_name);
         if (!meta) continue;
