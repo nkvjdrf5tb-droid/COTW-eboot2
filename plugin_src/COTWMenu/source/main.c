@@ -7,6 +7,7 @@
 #include "Common.h"
 #include <Patcher.h>
 #include "pad.h"
+#include "population.h"
 
 attr_public const char *g_pluginName = "COTWMenu";
 attr_public const char *g_pluginDesc = "theHunter: Call of the Wild mod menu";
@@ -52,6 +53,8 @@ static const char *g_menuItems[] = {
     "Max Skill Points",
     "Max Perk Points",
     "Max Experience",
+    "Great Ones + Rare Furs (All Reserves)",
+    "Restore Population Backups",
     "Show Player Stats",
     "Close Menu"
 };
@@ -152,6 +155,36 @@ static void show_menu(void) {
 }
 
 static void apply_menu_item(void) {
+    if (g_menuIndex == 4) {
+        PopulationPatchStats population;
+        if (population_patch_all(POPULATION_PATCH_RARE | POPULATION_PATCH_GREAT_ONES,
+                                 &population)) {
+            Notify(TEX_ICON_SYSTEM,
+                   "Population updated: %u files\nGreat Ones: %u\nRare Furs: %u\nRe-enter reserve to load.",
+                   population.files_patched, population.great_ones_created,
+                   population.rare_furs_created);
+        } else if (population.files_seen == 0) {
+            Notify(TEX_ICON_SYSTEM,
+                   "COTWMenu: No population files found. Use this at the main menu.");
+        } else {
+            Notify(TEX_ICON_SYSTEM,
+                   "COTWMenu: No compatible files changed. Skipped: %u",
+                   population.files_skipped);
+        }
+        return;
+    }
+
+    if (g_menuIndex == 5) {
+        PopulationPatchStats population;
+        if (population_restore_all(&population)) {
+            Notify(TEX_ICON_SYSTEM, "Restored %u population files from backup.",
+                   population.files_patched);
+        } else {
+            Notify(TEX_ICON_SYSTEM, "COTWMenu: No population backups found.");
+        }
+        return;
+    }
+
     PlayerStats s;
     if (!get_player_stats(&s)) {
         Notify(TEX_ICON_SYSTEM, "COTWMenu: Player data is not ready.");
@@ -167,8 +200,8 @@ static void apply_menu_item(void) {
         case 1: value = MAX_SKILL_VALUE; address = s.info_address + COTW_SKILL_POINTS_OFFSET; break;
         case 2: value = MAX_PERK_VALUE; address = s.info_address + COTW_PERK_POINTS_OFFSET; break;
         case 3: value = MAX_EXPERIENCE_VALUE; address = s.info_address + COTW_EXPERIENCE_OFFSET; break;
-        case 4: show_stats(); return;
-        case 5: g_menuOpen = false; Notify(TEX_ICON_SYSTEM, "COTWMenu closed."); return;
+        case 6: show_stats(); return;
+        case 7: g_menuOpen = false; Notify(TEX_ICON_SYSTEM, "COTWMenu closed."); return;
         default: return;
     }
 
