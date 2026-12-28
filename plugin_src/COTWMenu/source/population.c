@@ -1,5 +1,6 @@
 #include "population.h"
 #include "population_meta.h"
+#include "weapon_meta.h"
 
 #include <dirent.h>
 #include <fcntl.h>
@@ -11,6 +12,8 @@
 #include <sys/stat.h>
 #include <sys/types.h>
 #include <unistd.h>
+#include <time.h>
+#include <zlib.h>
 
 #ifndef PATH_MAX
 #define PATH_MAX 1024
@@ -36,6 +39,7 @@ typedef struct {
     uint32_t size;
     uint32_t hash;
     uint32_t element_hash;
+    uint32_t element_len;
     const char *name;
     uint32_t member_count;
     AdfMember *members;
@@ -65,6 +69,13 @@ typedef struct {
     int valid;
 } AnimalCandidate;
 
+typedef struct {
+    uint8_t *plain;
+    size_t plain_size;
+    int wrapped;
+    uint8_t header[32];
+} SavePayload;
+
 static uint32_t rd32(const uint8_t *p) {
     return (uint32_t)p[0] | ((uint32_t)p[1] << 8) |
            ((uint32_t)p[2] << 16) | ((uint32_t)p[3] << 24);
@@ -79,6 +90,11 @@ static void wr32(uint8_t *p, uint32_t value) {
     p[1] = (uint8_t)(value >> 8);
     p[2] = (uint8_t)(value >> 16);
     p[3] = (uint8_t)(value >> 24);
+}
+
+static void wr64(uint8_t *p, uint64_t value) {
+    wr32(p, (uint32_t)value);
+    wr32(p + 4, (uint32_t)(value >> 32));
 }
 
 static int range_ok(size_t total, size_t offset, size_t length) {
@@ -132,6 +148,87 @@ static int write_float_field(uint8_t *data, size_t size, size_t offset,
     memcpy(&bits, &value, sizeof(bits));
     wr32(data + offset, bits);
     return 1;
+}
+
+static int decode_save_payload(const uint8_t *file, size_t file_size,
+                               SavePayload *payload) {
+    uint32_t declared_a, declared_b;
+    uLongf output_size;
+    int zresult;
+
+    if (!file || !payload || file_size == 0) return 0;
+    memset(payload, 0, sizeof(*payload));
+
+    if (file_size >= 32 && memcmp(file, "SAVE", 4) == 0 &&
+        memcmp(file + 16, "COMP", 4) == 0) {
+        declared_a = rd32(file + 8);
+        declared_b = rd32(file + 24);
+        if (declared_a == 0 || declared_a != declared_b ||
+            declared_a > MAX_POP_FILE_SIZE) return 0;
+
+        payload->plain = (uint8_t *)malloc(declared_a);
+        if (!payload->plain) return 0;
+        output_size = (uLongf)declared_a;
+        zresult = uncompress(payload->plain, &output_size,
+                             file + 32, (uLong)(file_size - 32));
+        if (zresult != Z_OK || output_size != declared_a) {
+            free(payload->plain);
+            memset(payload, 0, sizeof(*payload));
+            return 0;
+        }
+        payload->plain_size = declared_a;
+        payload->wrapped = 1;
+        memcpy(payload->header, file, 32);
+        return 1;
+    }
+
+    payload->plain = (uint8_t *)malloc(file_size);
+    if (!payload->plain) return 0;
+    memcpy(payload->plain, file, file_size);
+    payload->plain_size = file_size;
+    payload->wrapped = 0;
+    return 1;
+}
+
+static int encode_save_payload(const SavePayload *payload,
+                               uint8_t **output, size_t *output_size) {
+    uint8_t *result;
+    if (!payload || !payload->plain || !output || !output_size) return 0;
+
+    if (!payload->wrapped) {
+        result = (uint8_t *)malloc(payload->plain_size);
+        if (!result) return 0;
+        memcpy(result, payload->plain, payload->plain_size);
+        *output = result;
+        *output_size = payload->plain_size;
+        return 1;
+    }
+
+    if (payload->plain_size > UINT32_MAX) return 0;
+    {
+        uLongf compressed_size = compressBound((uLong)payload->plain_size);
+        uint8_t *compressed = (uint8_t *)malloc((size_t)compressed_size);
+        if (!compressed) return 0;
+        if (compress2(compressed, &compressed_size, payload->plain,
+                      (uLong)payload->plain_size, Z_BEST_SPEED) != Z_OK) {
+            free(compressed);
+            return 0;
+        }
+
+        result = (uint8_t *)malloc(32u + (size_t)compressed_size);
+        if (!result) {
+            free(compressed);
+            return 0;
+        }
+        memcpy(result, payload->header, 32);
+        wr32(result + 8, (uint32_t)payload->plain_size);
+        wr32(result + 24, (uint32_t)payload->plain_size);
+        memcpy(result + 32, compressed, (size_t)compressed_size);
+        *output = result;
+        *output_size = 32u + (size_t)compressed_size;
+        free(compressed);
+        return 1;
+    }
 }
 
 static void free_adf(AdfFile *adf) {
@@ -221,6 +318,7 @@ static int parse_adf(const uint8_t *file, size_t file_size, AdfFile *adf) {
         type->hash = rd32(data + cursor + 12);
         name_index = rd64(data + cursor + 16);
         type->element_hash = rd32(data + cursor + 28);
+        type->element_len = rd32(data + cursor + 32);
         child_count = rd32(data + cursor + 36);
 
         if (name_index >= name_count) goto fail;
