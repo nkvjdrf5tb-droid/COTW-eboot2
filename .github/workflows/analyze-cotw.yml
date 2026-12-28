@@ -1,6 +1,10 @@
 name: Analyze COTW EBOOT
 
 on:
+  push:
+    paths:
+      - "analysis/DumpCOTW.java"
+      - ".github/workflows/analyze-cotw.yml"
   workflow_dispatch:
 
 permissions:
