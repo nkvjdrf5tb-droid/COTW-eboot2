@@ -9,6 +9,7 @@
 typedef struct {
     uint32_t items_added;
     uint32_t items_unlocked;
+    uint32_t items_topped_up;
     uint32_t weapon_records_added;
     uint32_t already_owned;
     uint32_t files_patched;
