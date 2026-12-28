@@ -820,13 +820,19 @@ static int is_population_file(const char *name) {
     return parse_population_filename(name, &id);
 }
 
+static int is_profile_file(const char *name) {
+    return name && strncmp(name, "thp_player_profile", 18) == 0 &&
+           !strstr(name, ".COTWMenu.") && !strstr(name, ".bak") &&
+           !strstr(name, ".tmp");
+}
+
 static int directory_has_population(const char *path) {
     DIR *dir = opendir(path);
     struct dirent *entry;
     int found = 0;
     if (!dir) return 0;
     while ((entry = readdir(dir)) != NULL) {
-        if (is_population_file(entry->d_name)) {
+        if (is_population_file(entry->d_name) || is_profile_file(entry->d_name)) {
             found = 1;
             break;
         }
