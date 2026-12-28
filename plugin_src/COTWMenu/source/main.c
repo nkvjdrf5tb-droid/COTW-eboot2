@@ -194,7 +194,7 @@ static void apply_menu_item(void) {
         if (population_patch_all(POPULATION_PATCH_RARE | POPULATION_PATCH_GREAT_ONES,
                                  &population)) {
             Notify(TEX_ICON_SYSTEM,
-                   "Population updated: %u files\nGreat Ones: %u\nRare Furs: %u\nRe-enter reserve to load.",
+                   "Population updated: %u files\nGreat Ones: %u\nRare Furs: %u\nLoad a reserve to apply.",
                    population.files_patched, population.great_ones_created,
                    population.rare_furs_created);
         } else if (population.files_seen == 0) {
