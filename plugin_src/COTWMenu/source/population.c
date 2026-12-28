@@ -758,29 +758,35 @@ static int ensure_backup(const char *path, const uint8_t *original,
 static int patch_population_file(const char *path, int reserve_id,
                                  uint32_t mode, PopulationPatchStats *stats) {
     const COTWReserveMeta *reserve = find_reserve(reserve_id);
-    uint8_t *file = NULL;
-    size_t file_size = 0;
+    uint8_t *file = NULL, *output = NULL;
+    size_t file_size = 0, output_size = 0;
     struct stat st;
+    SavePayload payload;
     AdfFile adf;
     uint32_t changed = 0;
     int ok = 0;
 
+    memset(&payload, 0, sizeof(payload));
     if (!reserve || !read_whole_file(path, &file, &file_size, &st)) return 0;
-    if (!parse_adf(file, file_size, &adf)) {
+    if (!decode_save_payload(file, file_size, &payload) ||
+        !parse_adf(payload.plain, payload.plain_size, &adf)) {
+        free(payload.plain);
         free(file);
         return 0;
     }
 
-    if (patch_animal_data(&adf, reserve, mode, stats, &changed) && changed > 0) {
-        size_t total = adf.prefix + adf.size;
+    if (patch_animal_data(&adf, reserve, mode, stats, &changed) && changed > 0 &&
+        encode_save_payload(&payload, &output, &output_size)) {
         if (ensure_backup(path, file, file_size, st.st_mode & 0777) &&
-            write_atomic(path, file, total, st.st_mode & 0777)) {
+            write_atomic(path, output, output_size, st.st_mode & 0777)) {
             ok = 1;
             if (stats) stats->files_patched++;
         }
     }
 
     free_adf(&adf);
+    free(output);
+    free(payload.plain);
     free(file);
     return ok;
 }
