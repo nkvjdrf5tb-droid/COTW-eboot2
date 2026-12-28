@@ -175,17 +175,26 @@ static void draw_menu_overlay(uint32_t *fb, uint32_t pitch, uint32_t width, uint
     const uint32_t panel = OVERLAY_COLOR(13, 22, 28), border = OVERLAY_COLOR(178, 126, 55);
     const uint32_t white = OVERLAY_COLOR(238, 238, 232), muted = OVERLAY_COLOR(160, 174, 174);
     const uint32_t selected = OVERLAY_COLOR(53, 83, 91), accent = OVERLAY_COLOR(221, 170, 84);
-    PlayerStats stats;
-    overlay_draw_rect_alpha(fb, pitch, x, y, panelW, panelH, panel, 238);
+    /* Keep the hot flip path cheap: no repeated process-memory reads
+     * and no per-pixel alpha blending while rendering each frame. */
+    static PlayerStats cached_stats;
+    static bool cached_stats_valid = false;
+    static uint64_t last_stats_refresh_us = 0;
+    uint64_t now_us = sceKernelGetProcessTime();
+    if (!cached_stats_valid || now_us - last_stats_refresh_us >= 500000) {
+        cached_stats_valid = get_player_stats(&cached_stats);
+        last_stats_refresh_us = now_us;
+    }
+    overlay_draw_rect(fb, pitch, x, y, panelW, panelH, panel);
     overlay_draw_rect(fb, pitch, x, y, panelW, 5, border);
     overlay_draw_rect(fb, pitch, x, y + panelH - 4, panelW, 4, border);
     overlay_draw_text_2x(fb, pitch, x + 30, y + 24, "COTW MENU  /  VERSION 2.11", accent, panel);
     overlay_draw_text(fb, pitch, x + 30, y + 66, "THE HUNTER: CALL OF THE WILD", muted, panel);
     overlay_draw_rect(fb, pitch, x + 28, y + 92, panelW - 56, 2, border);
-    if (get_player_stats(&stats)) {
+    if (cached_stats_valid) {
         char line[160];
         snprintf(line, sizeof(line), "MONEY: %u     SKILL: %u     PERK: %u     XP: %u",
-                 stats.money, stats.skill_points, stats.perk_points, stats.experience);
+                 cached_stats.money, cached_stats.skill_points, cached_stats.perk_points, cached_stats.experience);
         overlay_draw_text(fb, pitch, x + 30, y + 112, line, white, panel);
     } else overlay_draw_text(fb, pitch, x + 30, y + 112, "PLAYER DATA: WAITING FOR GAME", muted, panel);
     overlay_draw_rect(fb, pitch, x + 28, y + 138, panelW - 56, 1, border);
