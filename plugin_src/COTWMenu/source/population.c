@@ -13,7 +13,7 @@
 #include <sys/types.h>
 #include <unistd.h>
 #include <time.h>
-#include <zlib.h>
+#include "miniz.h"
 
 #ifndef PATH_MAX
 #define PATH_MAX 1024
@@ -153,7 +153,7 @@ static int write_float_field(uint8_t *data, size_t size, size_t offset,
 static int decode_save_payload(const uint8_t *file, size_t file_size,
                                SavePayload *payload) {
     uint32_t declared_a, declared_b;
-    uLongf output_size;
+    mz_ulong output_size;
     int zresult;
 
     if (!file || !payload || file_size == 0) return 0;
@@ -169,9 +169,9 @@ static int decode_save_payload(const uint8_t *file, size_t file_size,
         payload->plain = (uint8_t *)malloc(declared_a);
         if (!payload->plain) return 0;
         output_size = (uLongf)declared_a;
-        zresult = uncompress(payload->plain, &output_size,
-                             file + 32, (uLong)(file_size - 32));
-        if (zresult != Z_OK || output_size != declared_a) {
+        zresult = mz_uncompress(payload->plain, &output_size,
+                             file + 32, (mz_ulong)(file_size - 32));
+        if (zresult != MZ_OK || output_size != declared_a) {
             free(payload->plain);
             memset(payload, 0, sizeof(*payload));
             return 0;
@@ -206,11 +206,11 @@ static int encode_save_payload(const SavePayload *payload,
 
     if (payload->plain_size > UINT32_MAX) return 0;
     {
-        uLongf compressed_size = compressBound((uLong)payload->plain_size);
+        mz_ulong compressed_size = mz_compressBound((mz_ulong)payload->plain_size);
         uint8_t *compressed = (uint8_t *)malloc((size_t)compressed_size);
         if (!compressed) return 0;
-        if (compress2(compressed, &compressed_size, payload->plain,
-                      (uLong)payload->plain_size, Z_BEST_SPEED) != Z_OK) {
+        if (mz_compress2(compressed, &compressed_size, payload->plain,
+                      (mz_ulong)payload->plain_size, MZ_BEST_SPEED) != MZ_OK) {
             free(compressed);
             return 0;
         }
