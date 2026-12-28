@@ -815,17 +815,12 @@ int32_t overlay_init(void) {
         LOG_ERROR("Failed to resolve sceVideoOutRegisterBuffers");
     }
 
-    if (addr_flip) {
-        Detour_Construct(&g_hook_submit_flip, DetourMode_x64);
-        Detour_DetourFunction(&g_hook_submit_flip,
-            (uint64_t)addr_flip, hooked_submit_flip);
-        g_orig_submit_flip =
-            (sceVideoOutSubmitFlip_t)g_hook_submit_flip.StubPtr;
-        LOG_INFO("Hooked sceVideoOutSubmitFlip @ %p", addr_flip);
-    } else {
-        LOG_ERROR("Failed to resolve sceVideoOutSubmitFlip");
-    }
-
+    /*
+     * Install exactly ONE flip hook. The GNM entry points can wrap or route
+     * through one another; detouring all of them adds work to the frame path
+     * and can cause duplicate rendering. Prefer the standard GNM path,
+     * then workload GNM, and use VideoOut only as a fallback.
+     */
     if (addr_gnm_normal_flip) {
         Detour_Construct(&g_hook_gnm_normal_flip, DetourMode_x64);
         Detour_DetourFunction(&g_hook_gnm_normal_flip,
@@ -833,23 +828,27 @@ int32_t overlay_init(void) {
         g_orig_gnm_normal_flip =
             (sceGnmSubmitAndFlipCommandBuffers_t)g_hook_gnm_normal_flip.StubPtr;
         LOG_INFO("Hooked standard GNM flip @ %p", addr_gnm_normal_flip);
-    } else {
-        LOG_WARN("Could not resolve standard GNM flip");
-    }
-
-    if (addr_gnm_flip) {
+    } else if (addr_gnm_flip) {
         Detour_Construct(&g_hook_gnm_submit_flip, DetourMode_x64);
         Detour_DetourFunction(&g_hook_gnm_submit_flip,
             (uint64_t)addr_gnm_flip, hooked_gnm_submit_flip);
         g_orig_gnm_submit_flip =
             (sceGnmSubmitAndFlipCommandBuffersForWorkload_t)g_hook_gnm_submit_flip.StubPtr;
         LOG_INFO("Hooked GNM workload flip @ %p", addr_gnm_flip);
+    } else if (addr_flip) {
+        Detour_Construct(&g_hook_submit_flip, DetourMode_x64);
+        Detour_DetourFunction(&g_hook_submit_flip,
+            (uint64_t)addr_flip, hooked_submit_flip);
+        g_orig_submit_flip =
+            (sceVideoOutSubmitFlip_t)g_hook_submit_flip.StubPtr;
+        LOG_INFO("Hooked sceVideoOutSubmitFlip fallback @ %p", addr_flip);
     } else {
-        LOG_WARN("Could not resolve GNM workload flip");
+        LOG_ERROR("No supported flip function resolved");
     }
 
     g_overlay.hooks_installed = (addr_register != NULL) &&
-        (addr_flip != NULL || addr_gnm_normal_flip != NULL || addr_gnm_flip != NULL);
+        (g_orig_submit_flip != NULL || g_orig_gnm_normal_flip != NULL ||
+         g_orig_gnm_submit_flip != NULL);
     g_overlay.initialized = true;
 
     if (g_overlay.hooks_installed)
