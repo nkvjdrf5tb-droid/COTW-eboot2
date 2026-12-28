@@ -461,6 +461,28 @@ static void candidate_add(AnimalCandidate *best, AnimalCandidate *second,
     }
 }
 
+static const char *reserve22_species_from_hash(uint32_t hash) {
+    switch (hash) {
+        case 0x08d561a7u: return "fallow_deer";
+        case 0x16272898u: return "rio_grande_turkey";
+        case 0x2d30b3ceu: return "prong_horn";
+        case 0x4788fa31u: return "pere_davids_deer";
+        case 0x515d01c1u: return "wild_hog";
+        case 0x671d4603u: return "blackbuck";
+        case 0x6afee60du: return "nilgai";
+        case 0x8ff3825fu: return "sambar";
+        case 0xa422c7f7u: return "barasingha";
+        case 0xb1edae05u: return "ankole_watusi";
+        case 0xb99fe58fu: return "rockymountain_elk";
+        case 0xbb3667f2u: return "scimitar_horned_oryx";
+        case 0xbe4b71ccu: return "desert_bighorn_sheep";
+        case 0xcb0da701u: return "axis_deer";
+        case 0xd9ca14cau: return "plains_bison";
+        case 0xfc491917u: return "whitetail_deer";
+        default: return NULL;
+    }
+}
+
 static int patch_animal_data(AdfFile *adf, const COTWReserveMeta *reserve,
                              uint32_t mode, PopulationPatchStats *stats,
                              uint32_t *changed_count) {
@@ -468,6 +490,7 @@ static int patch_animal_data(AdfFile *adf, const COTWReserveMeta *reserve,
     const AdfType *population_type, *group_type, *animal_type;
     const AdfMember *populations, *groups, *animals;
     const AdfMember *gender, *weight, *score, *flags, *scripted, *seed;
+    const AdfMember *name_hash;
     size_t i, p, pop_items_at, pop_count;
     size_t group_items_at, group_count, animal_items_at, animal_count;
     size_t population_size, group_size, animal_size;
@@ -495,8 +518,10 @@ static int patch_animal_data(AdfFile *adf, const COTWReserveMeta *reserve,
     scripted = find_member(adf, animal_type->hash, "IsScripted");
     seed = find_member(adf, animal_type->hash, "VisualVariationSeed");
     if (!seed) seed = find_member(adf, animal_type->hash, "VariationSeed");
+    name_hash = find_member(adf, population_type->hash, "NameHashId");
 
-    if (!gender || !weight || !score || !seed ||
+    if ((reserve->id == 22 && (!name_hash || name_hash->size != 4u)) ||
+        !gender || !weight || !score || !seed ||
         gender->size > 4u || weight->size != 4u ||
         score->size != 4u || seed->size != 4u ||
         (flags && flags->size != 1u && flags->size != 4u)) return 0;
@@ -510,11 +535,13 @@ static int patch_animal_data(AdfFile *adf, const COTWReserveMeta *reserve,
                   root_instance->offset + populations->offset,
                   population_size, &pop_items_at, &pop_count)) return 0;
 
-    /* Species order in each population file is defined by its reserve index. */
+    /* Legacy reserves use their validated population order; Texas resolves NameHashId. */
     if (pop_count != reserve->count) return 0;
 
     for (p = 0; p < pop_count; p++) {
-        const COTWSpeciesMeta *meta = find_species_meta(reserve->species[p]);
+        size_t population_at = pop_items_at + p * population_size;
+        const char *species_name = reserve->species[p];
+        const COTWSpeciesMeta *meta;
         AnimalCandidate best_male = {0, 0.0f, 0};
         AnimalCandidate second_male = {0, 0.0f, 0};
         AnimalCandidate best_female = {0, 0.0f, 0};
@@ -523,14 +550,20 @@ static int patch_animal_data(AdfFile *adf, const COTWReserveMeta *reserve,
         int made_go_male = 0, made_go_female = 0;
         size_t g;
 
+        if (reserve->id == 22) {
+            uint32_t name_hash_value = 0;
+            if (!read_int_field(adf->data, adf->size,
+                                population_at + name_hash->offset,
+                                name_hash->size, &name_hash_value)) return 0;
+            species_name = reserve22_species_from_hash(name_hash_value);
+            if (!species_name) continue;
+        }
+        meta = find_species_meta(species_name);
         if (!meta) continue;
 
-        {
-            size_t population_at = pop_items_at + p * population_size;
-            if (!array_at(adf, root_instance->offset,
-                          population_at + groups->offset,
-                          group_size, &group_items_at, &group_count)) return 0;
-        }
+        if (!array_at(adf, root_instance->offset,
+                      population_at + groups->offset,
+                      group_size, &group_items_at, &group_count)) return 0;
 
         for (g = 0; g < group_count; g++) {
             size_t a;
