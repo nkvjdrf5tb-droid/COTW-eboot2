@@ -180,9 +180,9 @@ static void apply_menu_item(void) {
         EquipmentPatchStats equipment;
         if (profile_give_all_weapons(&equipment)) {
             Notify(TEX_ICON_SYSTEM,
-                   "Weapons added: %u\nUnlocked: %u\nWeapon records: %u\nBackup saved. Close and reopen game.",
+                   "Weapons added: %u\nUnlocked: %u\nTopped up: %u\nWeapon records: %u\nBackup saved. Close and reopen game.",
                    equipment.items_added, equipment.items_unlocked,
-                   equipment.weapon_records_added);
+                   equipment.items_topped_up, equipment.weapon_records_added);
         } else if (equipment.already_owned > 0) {
             Notify(TEX_ICON_SYSTEM, "Weapons already owned: %u. No changes needed.",
                    equipment.already_owned);
@@ -196,8 +196,9 @@ static void apply_menu_item(void) {
         EquipmentPatchStats equipment;
         if (profile_give_all_ammo(&equipment)) {
             Notify(TEX_ICON_SYSTEM,
-                   "Ammo types added: %u\nUnlocked: %u\nBackup saved. Close and reopen game.",
-                   equipment.items_added, equipment.items_unlocked);
+                   "Ammo types added: %u\nUnlocked: %u\nTopped up: %u\nBackup saved. Close and reopen game.",
+                   equipment.items_added, equipment.items_unlocked,
+                   equipment.items_topped_up);
         } else if (equipment.already_owned > 0) {
             Notify(TEX_ICON_SYSTEM, "Ammo already owned: %u. No changes needed.",
                    equipment.already_owned);
