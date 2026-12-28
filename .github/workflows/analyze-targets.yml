@@ -1,0 +1,45 @@
+name: Targeted COTW Decompilation
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - 'analysis/DumpTargets.java'
+      - '.github/workflows/analyze-targets.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  decompile:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Install unzip
+        run: sudo apt-get install -y unzip curl
+      - name: Download and verify EBOOT
+        run: |
+          curl -fL --retry 3 "https://github.com/nkvjdrf5tb-droid/COTW-eboot2/releases/download/v2.11/eboot.bin" -o "$RUNNER_TEMP/eboot.bin"
+          echo "9458bfd028032daad7939c024908321e7120359cf9231a0fea2c5a476c997eb2  $RUNNER_TEMP/eboot.bin" | sha256sum -c -
+      - name: Download Ghidra
+        run: |
+          curl -fL --retry 3 "https://github.com/NationalSecurityAgency/ghidra/releases/download/Ghidra_12.2_build/ghidra_12.2_PUBLIC_20261016.zip" -o "$RUNNER_TEMP/ghidra.zip"
+          mkdir -p "$RUNNER_TEMP/ghidra"
+          unzip -q "$RUNNER_TEMP/ghidra.zip" -d "$RUNNER_TEMP/ghidra"
+          GHIDRA_HOME="$(find "$RUNNER_TEMP/ghidra" -mindepth 1 -maxdepth 1 -type d | head -n1)"
+          echo "GHIDRA_HOME=$GHIDRA_HOME" >> "$GITHUB_ENV"
+      - name: Disassemble and decompile selected functions only
+        run: |
+          mkdir -p "$RUNNER_TEMP/ghidra-project"
+          "$GHIDRA_HOME/support/analyzeHeadless" "$RUNNER_TEMP/ghidra-project" COTWTargets -import "$RUNNER_TEMP/eboot.bin" -noanalysis -scriptPath analysis -postScript DumpTargets.java "$RUNNER_TEMP/target-functions.txt"
+          test -s "$RUNNER_TEMP/target-functions.txt"
+      - name: Upload targeted report
+        uses: actions/upload-artifact@v4
+        with:
+          name: COTW-targeted-functions
+          path: ${{ runner.temp }}/target-functions.txt
+          retention-days: 14
