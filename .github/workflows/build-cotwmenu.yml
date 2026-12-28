@@ -19,8 +19,9 @@ jobs:
         run: |
           curl -fL --retry 3 "https://github.com/nkvjdrf5tb-droid/COTW-eboot2/releases/download/v2.11/eboot.bin" -o "$RUNNER_TEMP/eboot.bin"
           echo "9458bfd028032daad7939c024908321e7120359cf9231a0fea2c5a476c997eb2  $RUNNER_TEMP/eboot.bin" | sha256sum -c -
-      - name: Verify preinstalled build dependencies
+      - name: Install linker and verify build dependencies
         run: |
+          sudo apt-get install -y lld
           clang --version
           ld.lld --version
           make --version
