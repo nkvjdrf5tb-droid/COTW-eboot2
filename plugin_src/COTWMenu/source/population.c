@@ -470,8 +470,8 @@ static const char *species_from_name_hash(uint32_t hash) {
     return NULL;
 }
 
-static int patch_animal_data(AdfFile *adf, const COTWReserveMeta *reserve,
-                             uint32_t mode, PopulationPatchStats *stats,
+static int patch_animal_data(AdfFile *adf, uint32_t mode,
+                             PopulationPatchStats *stats,
                              uint32_t *changed_count) {
     const AdfInstance *root_instance = NULL;
     const AdfType *population_type, *group_type, *animal_type;
@@ -795,7 +795,7 @@ static int patch_population_file(const char *path, int reserve_id,
         return 0;
     }
 
-    if (patch_animal_data(&adf, reserve, mode, stats, &changed) && changed > 0 &&
+    if (patch_animal_data(&adf, mode, stats, &changed) && changed > 0 &&
         encode_save_payload(&payload, &output, &output_size)) {
         if (ensure_backup(path, file, file_size, st.st_mode & 0777) &&
             write_atomic(path, output, output_size, st.st_mode & 0777)) {
