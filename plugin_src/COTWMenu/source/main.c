@@ -8,6 +8,7 @@
 #include <Patcher.h>
 #include "pad.h"
 #include "population.h"
+#include "overlay.h"
 
 attr_public const char *g_pluginName = "COTWMenu";
 attr_public const char *g_pluginDesc = "theHunter: Call of the Wild mod menu";
@@ -47,6 +48,7 @@ typedef struct {
 static bool g_menuOpen = false;
 static int g_menuIndex = 0;
 static uint32_t g_previousButtons = 0;
+static void draw_menu_overlay(uint32_t *fb, uint32_t pitch, uint32_t width, uint32_t height);
 
 static const char *g_menuItems[] = {
     "Max Money",
@@ -163,28 +165,44 @@ static void show_stats(void) {
 }
 
 static void show_menu(void) {
-    char message[512];
-    size_t used = 0;
-    PlayerStats s;
+    /* Rendered continuously by the full-screen framebuffer callback. */
+}
 
-    used += snprintf(message + used, sizeof(message) - used, "COTWMenu 2.11\n");
-    if (get_player_stats(&s)) {
-        used += snprintf(message + used, sizeof(message) - used,
-                         "Money: %u | Skill: %u | Perk: %u\n",
-                         s.money, s.skill_points, s.perk_points);
-    } else {
-        used += snprintf(message + used, sizeof(message) - used, "Player data not ready\n");
-    }
-
+static void draw_menu_overlay(uint32_t *fb, uint32_t pitch, uint32_t width, uint32_t height) {
+    if (!g_menuOpen || !fb || width < 800 || height < 600) return;
+    const int panelW = 760, panelH = 650;
+    const int x = ((int)width - panelW) / 2, y = ((int)height - panelH) / 2;
+    const uint32_t panel = OVERLAY_COLOR(13, 22, 28), border = OVERLAY_COLOR(178, 126, 55);
+    const uint32_t white = OVERLAY_COLOR(238, 238, 232), muted = OVERLAY_COLOR(160, 174, 174);
+    const uint32_t selected = OVERLAY_COLOR(53, 83, 91), accent = OVERLAY_COLOR(221, 170, 84);
+    PlayerStats stats;
+    overlay_draw_rect_alpha(fb, pitch, x, y, panelW, panelH, panel, 238);
+    overlay_draw_rect(fb, pitch, x, y, panelW, 5, border);
+    overlay_draw_rect(fb, pitch, x, y + panelH - 4, panelW, 4, border);
+    overlay_draw_text_2x(fb, pitch, x + 30, y + 24, "COTW MENU  /  VERSION 2.11", accent, panel);
+    overlay_draw_text(fb, pitch, x + 30, y + 66, "THE HUNTER: CALL OF THE WILD", muted, panel);
+    overlay_draw_rect(fb, pitch, x + 28, y + 92, panelW - 56, 2, border);
+    if (get_player_stats(&stats)) {
+        char line[160];
+        snprintf(line, sizeof(line), "MONEY: %u     SKILL: %u     PERK: %u     XP: %u",
+                 stats.money, stats.skill_points, stats.perk_points, stats.experience);
+        overlay_draw_text(fb, pitch, x + 30, y + 112, line, white, panel);
+    } else overlay_draw_text(fb, pitch, x + 30, y + 112, "PLAYER DATA: WAITING FOR GAME", muted, panel);
+    overlay_draw_rect(fb, pitch, x + 28, y + 138, panelW - 56, 1, border);
     int count = (int)(sizeof(g_menuItems) / sizeof(g_menuItems[0]));
-    if (g_menuIndex < 0) g_menuIndex = 0;
-    if (g_menuIndex >= count) g_menuIndex = count - 1;
-
-    for (int i = 0; i < count && used < sizeof(message) - 40; i++) {
-        used += snprintf(message + used, sizeof(message) - used, "%s%s\n",
-                         i == g_menuIndex ? "> " : "  ", g_menuItems[i]);
+    for (int i = 0; i < count; i++) {
+        int rowY = y + 154 + i * 42;
+        uint32_t rowBg = (i == g_menuIndex) ? selected : panel;
+        if (i == g_menuIndex) {
+            overlay_draw_rect(fb, pitch, x + 24, rowY - 5, panelW - 48, 34, selected);
+            overlay_draw_rect(fb, pitch, x + 24, rowY - 5, 4, 34, accent);
+        }
+        overlay_draw_text_2x(fb, pitch, x + 42, rowY, (i == g_menuIndex) ? ">" : " ", accent, rowBg);
+        overlay_draw_text(fb, pitch, x + 78, rowY + 4, g_menuItems[i], (i == g_menuIndex) ? white : muted, rowBg);
     }
-    Notify(TEX_ICON_SYSTEM, "%s", message);
+    overlay_draw_rect(fb, pitch, x + 28, y + panelH - 62, panelW - 56, 1, border);
+    overlay_draw_text(fb, pitch, x + 30, y + panelH - 42,
+        "UP/DOWN: SELECT     X: ACTIVATE     CIRCLE: CLOSE     L1+R1+OPTIONS: TOGGLE", muted, panel);
 }
 
 static void apply_menu_item(void) {
@@ -296,7 +314,7 @@ static void process_pad_buttons(uint32_t buttons) {
         g_menuOpen = !g_menuOpen;
         g_menuIndex = 0;
         if (g_menuOpen) show_menu();
-        else Notify(TEX_ICON_SYSTEM, "COTWMenu closed.");
+        else { /* closed */ }
     } else if (g_menuOpen) {
         if ((buttons & SCE_PAD_BUTTON_UP) && !(g_previousButtons & SCE_PAD_BUTTON_UP)) {
             g_menuIndex--;
@@ -311,7 +329,7 @@ static void process_pad_buttons(uint32_t buttons) {
             if (g_menuOpen) show_menu();
         } else if ((buttons & SCE_PAD_BUTTON_CIRCLE) && !(g_previousButtons & SCE_PAD_BUTTON_CIRCLE)) {
             g_menuOpen = false;
-            Notify(TEX_ICON_SYSTEM, "COTWMenu closed.");
+
         }
     }
 
