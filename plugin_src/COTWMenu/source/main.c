@@ -84,7 +84,7 @@ static bool get_player_stats(PlayerStats *stats) {
     if (!proc_read(g_procInfo.base_address + COTW_GLOBAL_PTR_OFFSET,
                    &game_object, sizeof(game_object))) return false;
 
-    if (game_object < 0x100000000ULL || game_object >= 0x800000000000ULL) return false;
+    if (game_object < 0x100000ULL || game_object >= 0x800000000000ULL) return false;
 
     uint8_t ready = 0;
     if (!proc_read(game_object + COTW_PLAYER_READY_OFFSET, &ready, sizeof(ready)) || !ready) {
