@@ -872,6 +872,295 @@ static int find_save_directory(char *out, size_t out_size) {
     return 0;
 }
 
+
+static int inline_array_at(const AdfFile *adf, size_t base,
+                           const AdfMember *member, size_t *array_at,
+                           size_t *count, size_t *stride,
+                           const AdfType **element_type) {
+    const AdfType *array_type, *element;
+    size_t bytes;
+    if (!adf || !member || !array_at || !count || !stride) return 0;
+    array_type = find_type(adf, member->type_hash);
+    if (!array_type || array_type->meta != 4u || !array_type->element_len) return 0;
+    element = find_type(adf, array_type->element_hash);
+    if (!element || !element->size ||
+        array_type->element_len > SIZE_MAX / element->size) return 0;
+    bytes = (size_t)array_type->element_len * element->size;
+    if (array_type->size < bytes || base > SIZE_MAX - member->offset) return 0;
+    *array_at = base + member->offset;
+    *count = array_type->element_len;
+    *stride = element->size;
+    if (!range_ok(adf->size, *array_at, bytes)) return 0;
+    if (element_type) *element_type = element;
+    return 1;
+}
+
+static int find_hash_in_inline(const uint8_t *data, size_t size,
+                               size_t array_at, size_t count,
+                               size_t stride, uint32_t hash) {
+    size_t i;
+    for (i = 0; i < count; i++) {
+        size_t at = array_at + i * stride;
+        if (!range_ok(size, at, 4u)) return -1;
+        if (rd32(data + at) == hash) return (int)i;
+    }
+    return -1;
+}
+
+static int next_inline_slot(const uint8_t *data, size_t size,
+                            size_t array_at, size_t count, size_t stride,
+                            size_t *slot) {
+    size_t i, last = SIZE_MAX;
+    if (!slot || !count || stride < 4u) return 0;
+    for (i = 0; i < count; i++) {
+        size_t at = array_at + i * stride;
+        if (!range_ok(size, at, 4u)) return 0;
+        if (rd32(data + at) != 0u) last = i;
+    }
+    *slot = (last == SIZE_MAX) ? 0u : last + 1u;
+    return *slot < count;
+}
+
+static int add_profile_equipment(AdfFile *adf, const COTWEquipmentMeta *items,
+                                 size_t item_count, int is_weapon,
+                                 EquipmentPatchStats *stats,
+                                 uint32_t *changed_count) {
+    const AdfInstance *profile = NULL;
+    const AdfType *weapon_element = NULL;
+    const AdfMember *unlocked_m, *owned_m, *amount_m, *weapon_data_m;
+    const AdfMember *weapon_hash_m = NULL, *purchase_time_m = NULL;
+    const AdfMember *vital_distance_m = NULL;
+    size_t unlocked_at, unlocked_count, unlocked_stride;
+    size_t owned_at, owned_count, owned_stride;
+    size_t amount_at, amount_count, amount_stride;
+    size_t weapon_data_at = 0, weapon_data_count = 0, weapon_data_stride = 0;
+    size_t i, changed = 0;
+    const AdfType *unlocked_element, *owned_element, *amount_element;
+
+    for (i = 0; i < adf->instance_count; i++) {
+        if (find_member(adf, adf->instances[i].type_hash, "EquipmentUnlocked") &&
+            find_member(adf, adf->instances[i].type_hash, "EquipmentOwned") &&
+            find_member(adf, adf->instances[i].type_hash, "EquipmentAmount")) {
+            profile = &adf->instances[i];
+            break;
+        }
+    }
+    if (!profile) return 0;
+
+    unlocked_m = find_member(adf, profile->type_hash, "EquipmentUnlocked");
+    owned_m = find_member(adf, profile->type_hash, "EquipmentOwned");
+    amount_m = find_member(adf, profile->type_hash, "EquipmentAmount");
+    weapon_data_m = find_member(adf, profile->type_hash, "WeaponData");
+
+    if (!inline_array_at(adf, profile->offset, unlocked_m, &unlocked_at,
+                         &unlocked_count, &unlocked_stride, &unlocked_element) ||
+        !inline_array_at(adf, profile->offset, owned_m, &owned_at,
+                         &owned_count, &owned_stride, &owned_element) ||
+        !inline_array_at(adf, profile->offset, amount_m, &amount_at,
+                         &amount_count, &amount_stride, &amount_element)) return 0;
+
+    if (unlocked_stride != 4u || owned_stride != 4u || amount_stride != 4u ||
+        unlocked_element->size != 4u || owned_element->size != 4u ||
+        amount_element->size != 4u || owned_count != amount_count) return 0;
+
+    if (is_weapon) {
+        if (!inline_array_at(adf, profile->offset, weapon_data_m,
+                             &weapon_data_at, &weapon_data_count,
+                             &weapon_data_stride, &weapon_element)) return 0;
+        if (!weapon_element || weapon_element->meta != 1u ||
+            weapon_data_stride != weapon_element->size) return 0;
+        weapon_hash_m = find_member(adf, weapon_element->hash, "EquipmentHash");
+        purchase_time_m = find_member(adf, weapon_element->hash, "PurchaseTimestamp");
+        vital_distance_m = find_member(adf, weapon_element->hash,
+                                       "FurthestVitalOrganShotDistance");
+        if (!weapon_hash_m || !purchase_time_m || !vital_distance_m ||
+            weapon_hash_m->size != 4u || purchase_time_m->size != 8u ||
+            vital_distance_m->size != 4u) return 0;
+    }
+
+    for (i = 0; i < item_count; i++) {
+        const COTWEquipmentMeta *item = &items[i];
+        int unlocked_slot = find_hash_in_inline(adf->data, adf->size,
+                                                unlocked_at, unlocked_count,
+                                                unlocked_stride, item->hash);
+        int owned_slot = find_hash_in_inline(adf->data, adf->size,
+                                             owned_at, owned_count,
+                                             owned_stride, item->hash);
+
+        if (unlocked_slot < 0) {
+            size_t slot;
+            if (!next_inline_slot(adf->data, adf->size, unlocked_at,
+                                  unlocked_count, unlocked_stride, &slot)) return 0;
+            wr32((uint8_t *)adf->data + unlocked_at + slot * unlocked_stride,
+                 item->hash);
+            changed++;
+            if (stats) stats->items_unlocked++;
+        }
+
+        if (owned_slot < 0) {
+            size_t slot;
+            if (!next_inline_slot(adf->data, adf->size, owned_at,
+                                  owned_count, owned_stride, &slot) ||
+                slot >= amount_count) return 0;
+            wr32((uint8_t *)adf->data + owned_at + slot * owned_stride, item->hash);
+            wr32((uint8_t *)adf->data + amount_at + slot * amount_stride,
+                 item->amount ? item->amount : 1u);
+            changed++;
+            if (stats) stats->items_added++;
+        } else if (stats) {
+            stats->already_owned++;
+        }
+
+        if (is_weapon) {
+            size_t j;
+            int found = 0;
+            for (j = 0; j < weapon_data_count; j++) {
+                size_t entry_at = weapon_data_at + j * weapon_data_stride;
+                uint32_t existing = rd32(adf->data + entry_at + weapon_hash_m->offset);
+                if (existing == item->hash) {
+                    found = 1;
+                    break;
+                }
+            }
+
+            if (!found) {
+                size_t empty_slot = SIZE_MAX;
+                for (j = 0; j < weapon_data_count; j++) {
+                    size_t entry_at = weapon_data_at + j * weapon_data_stride;
+                    if (rd32(adf->data + entry_at + weapon_hash_m->offset) == 0u) {
+                        empty_slot = j;
+                        break;
+                    }
+                }
+                if (empty_slot == SIZE_MAX) return 0;
+                {
+                    size_t entry_at = weapon_data_at + empty_slot * weapon_data_stride;
+                    uint8_t *entry = (uint8_t *)adf->data + entry_at;
+                    memset(entry, 0, weapon_data_stride);
+                    wr32(entry + weapon_hash_m->offset, item->hash);
+                    wr64(entry + purchase_time_m->offset, (uint64_t)time(NULL));
+                    write_float_field(entry, weapon_data_stride,
+                                      vital_distance_m->offset, -1.0f);
+                    changed++;
+                    if (stats) stats->weapon_records_added++;
+                }
+            }
+        }
+    }
+
+    *changed_count = (uint32_t)changed;
+    return 1;
+}
+
+static int find_profile_path(const char *directory, char *out, size_t out_size) {
+    const char *preferred[] = {"thp_player_profile_adf", "thp_player_profile"};
+    size_t i;
+    DIR *dir;
+    struct dirent *entry;
+    char slots[PATH_MAX];
+
+    for (i = 0; i < sizeof(preferred) / sizeof(preferred[0]); i++) {
+        if (snprintf(out, out_size, "%s/%s", directory, preferred[i]) >=
+            (int)out_size) return 0;
+        if (access(out, F_OK) == 0) return 1;
+    }
+
+    dir = opendir(directory);
+    if (dir) {
+        while ((entry = readdir(dir)) != NULL) {
+            if (!is_profile_file(entry->d_name)) continue;
+            if (snprintf(out, out_size, "%s/%s", directory, entry->d_name) <
+                (int)out_size && access(out, F_OK) == 0) {
+                closedir(dir);
+                return 1;
+            }
+        }
+        closedir(dir);
+    }
+
+    if (snprintf(slots, sizeof(slots), "%s/slots", directory) >=
+        (int)sizeof(slots)) return 0;
+    dir = opendir(slots);
+    if (!dir) return 0;
+    while ((entry = readdir(dir)) != NULL) {
+        if (!is_profile_file(entry->d_name)) continue;
+        if (snprintf(out, out_size, "%s/%s", slots, entry->d_name) <
+            (int)out_size && access(out, F_OK) == 0) {
+            closedir(dir);
+            return 1;
+        }
+    }
+    closedir(dir);
+    return 0;
+}
+
+static int profile_patch_file(const char *path, const COTWEquipmentMeta *items,
+                              size_t item_count, int is_weapon,
+                              EquipmentPatchStats *stats) {
+    uint8_t *file = NULL, *output = NULL;
+    size_t file_size = 0, output_size = 0;
+    struct stat st;
+    SavePayload payload;
+    AdfFile adf;
+    uint32_t changed = 0;
+    int ok = 0;
+
+    memset(&payload, 0, sizeof(payload));
+    if (!read_whole_file(path, &file, &file_size, &st)) return 0;
+    if (!decode_save_payload(file, file_size, &payload) ||
+        !parse_adf(payload.plain, payload.plain_size, &adf)) {
+        free(payload.plain);
+        free(file);
+        return 0;
+    }
+
+    if (add_profile_equipment(&adf, items, item_count, is_weapon,
+                              stats, &changed) && changed > 0 &&
+        encode_save_payload(&payload, &output, &output_size)) {
+        if (ensure_backup(path, file, file_size, st.st_mode & 0777) &&
+            write_atomic(path, output, output_size, st.st_mode & 0777)) {
+            ok = 1;
+            if (stats) stats->files_patched++;
+        }
+    }
+
+    free_adf(&adf);
+    free(output);
+    free(payload.plain);
+    free(file);
+    return ok;
+}
+
+int profile_give_all_weapons(EquipmentPatchStats *stats) {
+    char directory[PATH_MAX], path[PATH_MAX];
+    EquipmentPatchStats local;
+    memset(&local, 0, sizeof(local));
+    if (stats) memset(stats, 0, sizeof(*stats));
+    if (!find_save_directory(directory, sizeof(directory)) ||
+        !find_profile_path(directory, path, sizeof(path))) return 0;
+    if (!profile_patch_file(path, cotw_weapons, COTW_WEAPON_COUNT, 1, &local)) {
+        if (stats) *stats = local;
+        return 0;
+    }
+    if (stats) *stats = local;
+    return 1;
+}
+
+int profile_give_all_ammo(EquipmentPatchStats *stats) {
+    char directory[PATH_MAX], path[PATH_MAX];
+    EquipmentPatchStats local;
+    memset(&local, 0, sizeof(local));
+    if (stats) memset(stats, 0, sizeof(*stats));
+    if (!find_save_directory(directory, sizeof(directory)) ||
+        !find_profile_path(directory, path, sizeof(path))) return 0;
+    if (!profile_patch_file(path, cotw_ammo, COTW_AMMO_COUNT, 0, &local)) {
+        if (stats) *stats = local;
+        return 0;
+    }
+    if (stats) *stats = local;
+    return 1;
+}
+
 int population_patch_all(uint32_t mode, PopulationPatchStats *stats) {
     char directory[PATH_MAX];
     DIR *dir;
