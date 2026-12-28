@@ -830,9 +830,25 @@ static int directory_has_population(const char *path) {
     DIR *dir = opendir(path);
     struct dirent *entry;
     int found = 0;
+    char slots[PATH_MAX];
+
+    if (dir) {
+        while ((entry = readdir(dir)) != NULL) {
+            if (is_population_file(entry->d_name) || is_profile_file(entry->d_name)) {
+                found = 1;
+                break;
+            }
+        }
+        closedir(dir);
+    }
+    if (found) return 1;
+
+    if (snprintf(slots, sizeof(slots), "%s/slots", path) >= (int)sizeof(slots))
+        return 0;
+    dir = opendir(slots);
     if (!dir) return 0;
     while ((entry = readdir(dir)) != NULL) {
-        if (is_population_file(entry->d_name) || is_profile_file(entry->d_name)) {
+        if (is_profile_file(entry->d_name)) {
             found = 1;
             break;
         }
