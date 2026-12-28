@@ -507,8 +507,7 @@ static int patch_animal_data(AdfFile *adf, const COTWReserveMeta *reserve,
     if (!seed) seed = find_member(adf, animal_type->hash, "VariationSeed");
     name_hash = find_member(adf, population_type->hash, "NameHashId");
 
-    if ((reserve->id == 22 && (!name_hash || name_hash->size != 4u)) ||
-        (name_hash && name_hash->size != 4u) ||
+    if (!name_hash || name_hash->size != 4u ||
         !gender || !weight || !score || !seed ||
         gender->size > 4u || weight->size != 4u ||
         score->size != 4u || seed->size != 4u ||
@@ -523,12 +522,12 @@ static int patch_animal_data(AdfFile *adf, const COTWReserveMeta *reserve,
                   root_instance->offset + populations->offset,
                   population_size, &pop_items_at, &pop_count)) return 0;
 
-    /* Legacy reserves use their validated population order; Texas resolves NameHashId. */
-    if (pop_count != reserve->count) return 0;
+    /* Population counts can change between game updates; resolve each entry by NameHashId. */
+    if (pop_count > COTW_SPECIES_HASH_COUNT) return 0;
 
     for (p = 0; p < pop_count; p++) {
         size_t population_at = pop_items_at + p * population_size;
-        const char *species_name = reserve->species[p];
+        const char *species_name = NULL;
         const COTWSpeciesMeta *meta;
         AnimalCandidate best_male = {0, 0.0f, 0};
         AnimalCandidate second_male = {0, 0.0f, 0};
@@ -538,16 +537,14 @@ static int patch_animal_data(AdfFile *adf, const COTWReserveMeta *reserve,
         int made_go_male = 0, made_go_female = 0;
         size_t g;
 
-        if (name_hash) {
+        {
             uint32_t name_hash_value = 0;
-            const char *mapped_species;
             if (!read_int_field(adf->data, adf->size,
                                 population_at + name_hash->offset,
                                 name_hash->size, &name_hash_value)) return 0;
-            mapped_species = species_from_name_hash(name_hash_value);
-            if (mapped_species) species_name = mapped_species;
-            else if (reserve->id == 22) continue;
+            species_name = species_from_name_hash(name_hash_value);
         }
+        if (!species_name) continue;
         meta = find_species_meta(species_name);
         if (!meta) continue;
 
