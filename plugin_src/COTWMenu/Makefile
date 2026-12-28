@@ -49,6 +49,9 @@ $(INTDIR)/%.o: $(PROJDIR)/%.c
 
 .PHONY: all clean
 .DEFAULT_GOAL := all
-all: $(TARGET)
+build-info:
+	@printf '#define GIT_COMMIT "%s"\n#define GIT_VER "main"\n#define GIT_NUM 1\n#define BUILD_DATE "%s"\n' "$(git rev-parse HEAD)" "$(date '+%b %d %Y @ %T')" > $(COMMON_DIR)/git_ver.h
+
+all: build-info $(TARGET)
 clean:
 	rm -rf $(TARGET) $(TARGET_ELF).elf $(TARGET_ELF).oelf $(INTDIR)
