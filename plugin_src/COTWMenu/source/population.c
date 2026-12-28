@@ -1196,10 +1196,31 @@ int profile_give_all_ammo(EquipmentPatchStats *stats) {
     return 1;
 }
 
-int population_patch_all(uint32_t mode, PopulationPatchStats *stats) {
-    char directory[PATH_MAX];
-    DIR *dir;
+static void patch_populations_in_directory(const char *directory,
+                                              uint32_t mode,
+                                              PopulationPatchStats *local) {
+    DIR *dir = opendir(directory);
     struct dirent *entry;
+    if (!dir) return;
+
+    while ((entry = readdir(dir)) != NULL) {
+        int reserve_id;
+        char path[PATH_MAX];
+        if (!parse_population_filename(entry->d_name, &reserve_id)) continue;
+        local->files_seen++;
+
+        if (!find_reserve(reserve_id) ||
+            snprintf(path, sizeof(path), "%s/%s", directory, entry->d_name) >=
+                (int)sizeof(path) ||
+            !patch_population_file(path, reserve_id, mode, local)) {
+            local->files_skipped++;
+        }
+    }
+    closedir(dir);
+}
+
+int population_patch_all(uint32_t mode, PopulationPatchStats *stats) {
+    char directory[PATH_MAX], slots[PATH_MAX];
     PopulationPatchStats local;
 
     memset(&local, 0, sizeof(local));
@@ -1210,24 +1231,11 @@ int population_patch_all(uint32_t mode, PopulationPatchStats *stats) {
         return 0;
     }
 
-    dir = opendir(directory);
-    if (!dir) return 0;
+    patch_populations_in_directory(directory, mode, &local);
+    if (snprintf(slots, sizeof(slots), "%s/slots", directory) <
+        (int)sizeof(slots))
+        patch_populations_in_directory(slots, mode, &local);
 
-    while ((entry = readdir(dir)) != NULL) {
-        int reserve_id;
-        char path[PATH_MAX];
-        if (!parse_population_filename(entry->d_name, &reserve_id)) continue;
-        local.files_seen++;
-
-        if (!find_reserve(reserve_id) ||
-            snprintf(path, sizeof(path), "%s/%s", directory, entry->d_name) >=
-                (int)sizeof(path) ||
-            !patch_population_file(path, reserve_id, mode, &local)) {
-            local.files_skipped++;
-        }
-    }
-
-    closedir(dir);
     if (stats) *stats = local;
     return local.files_patched > 0;
 }
