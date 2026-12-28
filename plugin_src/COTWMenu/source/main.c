@@ -397,6 +397,14 @@ s32 attr_public plugin_load(s32 argc, const char *argv[]) {
     HOOK32(scePadRead);
     HOOK32(scePadReadState);
 
+    /* Register the full-screen renderer before installing VideoOut hooks. */
+    overlay_set_draw_callback(draw_menu_overlay);
+    if (overlay_init() != 0) {
+        final_printf("[COTWMenu] WARNING: full-screen overlay initialization failed.\\n");
+    } else {
+        final_printf("[COTWMenu] Full-screen overlay initialization requested.\\n");
+    }
+
     PlayerStats stats;
     if (get_player_stats(&stats)) {
         Notify(TEX_ICON_SYSTEM, "COTWMenu loaded. Hold L1 + R1 + Options to open.");
@@ -408,6 +416,10 @@ s32 attr_public plugin_load(s32 argc, const char *argv[]) {
 }
 
 s32 attr_public plugin_unload(s32 argc, const char *argv[]) {
+    g_menuOpen = false;
+    overlay_set_draw_callback(NULL);
+    overlay_cleanup();
+
     UNHOOK(scePadRead);
     UNHOOK(scePadReadState);
 
