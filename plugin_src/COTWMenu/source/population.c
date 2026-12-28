@@ -2,7 +2,6 @@
 #include "population_meta.h"
 
 #include <dirent.h>
-#include <errno.h>
 #include <fcntl.h>
 #include <limits.h>
 #include <math.h>
@@ -587,7 +586,6 @@ static int read_whole_file(const char *path, uint8_t **buffer, size_t *length,
 
     while (done < (size_t)st.st_size) {
         ssize_t n = read(fd, data + done, (size_t)st.st_size - done);
-        if (n < 0 && errno == EINTR) continue;
         if (n <= 0) {
             free(data);
             close(fd);
@@ -607,7 +605,6 @@ static int write_all(int fd, const uint8_t *data, size_t length) {
     size_t done = 0;
     while (done < length) {
         ssize_t n = write(fd, data + done, length - done);
-        if (n < 0 && errno == EINTR) continue;
         if (n <= 0) return 0;
         done += (size_t)n;
     }
@@ -646,7 +643,7 @@ static int ensure_backup(const char *path, const uint8_t *original,
     if (access(backup_path, F_OK) == 0) return 1;
 
     fd = open(backup_path, O_WRONLY | O_CREAT | O_EXCL, mode ? mode : 0600);
-    if (fd < 0) return errno == EEXIST;
+    if (fd < 0) return access(backup_path, F_OK) == 0;
     fchmod(fd, mode ? mode : 0600);
     ok = write_all(fd, original, length);
     if (ok) fsync(fd);
