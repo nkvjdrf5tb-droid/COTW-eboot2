@@ -18,21 +18,19 @@ public class DumpCOTW extends ghidra.app.script.GhidraScript {
             return;
         }
         String[] needles = {
-            "m_Cash", "m_SkillPoints", "m_PerkPoints", "m_Experience",
-            "m_SkillPointsAvailable", "m_PerkPointsAvailable", "m_CashAvailable",
-            "SetAmmoInfinite", "CAmmunitionManager", "CAmmunitionItem",
-            "CInventory", "cash_reward", "money_spent", "cash_gain_amount",
-            "current_total_cash", "cash_spent_amount", "ply.unlimitedammo.enable",
-            "ply.unlimitedammo.disable", "ply.inventory.give", "fur_rarity",
-            "animal1_fur_type", "animal2_fur_type", "animal3_fur_type",
-            "animal4_fur_type", "animal5_fur_type", "SkillPoints", "PerkPoints"
+            "set_god_mode_on", "set_god_mode_off", "toggle_god_mode",
+            "ply.inventory.give", "ply.unlimitedammo.enable", "ply.unlimitedammo.disable",
+            "SetAmmoInfinite", "CConsole", "ConsoleServer", "CommandParser",
+            "ExecuteCommand", "m_Cash", "m_Money", "m_Experience",
+            "m_SkillPoints", "m_PerkPoints", "m_SkillPointsAvailable",
+            "m_PerkPointsAvailable", "m_CashAvailable"
         };
         DecompInterface decomp = new DecompInterface();
         decomp.openProgram(currentProgram);
         Set<String> dumped = new HashSet<String>();
         try (FileWriter out = new FileWriter(getScriptArgs()[0])) {
             DataIterator it = currentProgram.getListing().getDefinedData(true);
-            while (it.hasNext() && !monitor.isCancelled() && dumped.size() < 18) {
+            while (it.hasNext() && !monitor.isCancelled() && dumped.size() < 30) {
                 Data data = it.next();
                 Object raw = data.getValue();
                 String value = raw == null ? data.getDefaultValueRepresentation() : raw.toString();
@@ -50,7 +48,7 @@ public class DumpCOTW extends ghidra.app.script.GhidraScript {
                     Reference ref = refs.next();
                     Function fn = currentProgram.getFunctionManager().getFunctionContaining(ref.getFromAddress());
                     if (fn == null) continue;
-                    if (dumped.size() >= 18) break;
+                    if (dumped.size() >= 30) break;
                     String key = fn.getEntryPoint().toString();
                     if (!dumped.add(key)) continue;
                     out.write("\n--- FUNCTION " + key + " " + fn.getName() + " ---\n");
