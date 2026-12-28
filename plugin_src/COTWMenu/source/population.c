@@ -396,6 +396,7 @@ static int patch_animal_data(AdfFile *adf, const COTWReserveMeta *reserve,
     flags = find_member(adf, animal_type->hash, "FeatureModifiers");
     scripted = find_member(adf, animal_type->hash, "IsScripted");
     seed = find_member(adf, animal_type->hash, "VisualVariationSeed");
+    if (!seed) seed = find_member(adf, animal_type->hash, "VariationSeed");
 
     if (!gender || !weight || !score || !seed ||
         gender->size > 4u || weight->size != 4u ||
