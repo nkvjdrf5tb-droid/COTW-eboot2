@@ -21,7 +21,7 @@ jobs:
           echo "9458bfd028032daad7939c024908321e7120359cf9231a0fea2c5a476c997eb2  $RUNNER_TEMP/eboot.bin" | sha256sum -c -
       - name: Install linker and verify build dependencies
         run: |
-          sudo apt-get install -y lld
+          sudo apt-get install -y lld llvm
           clang --version
           ld.lld --version
           make --version
