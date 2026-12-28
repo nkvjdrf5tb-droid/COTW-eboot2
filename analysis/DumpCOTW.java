@@ -32,7 +32,7 @@ public class DumpCOTW extends ghidra.app.script.GhidraScript {
         Set<String> dumped = new HashSet<String>();
         try (FileWriter out = new FileWriter(getScriptArgs()[0])) {
             DataIterator it = currentProgram.getListing().getDefinedData(true);
-            while (it.hasNext() && !monitor.isCancelled()) {
+            while (it.hasNext() && !monitor.isCancelled() && dumped.size() < 18) {
                 Data data = it.next();
                 Object raw = data.getValue();
                 String value = raw == null ? data.getDefaultValueRepresentation() : raw.toString();
@@ -50,12 +50,12 @@ public class DumpCOTW extends ghidra.app.script.GhidraScript {
                     Reference ref = refs.next();
                     Function fn = currentProgram.getFunctionManager().getFunctionContaining(ref.getFromAddress());
                     if (fn == null) continue;
-                    if (dumped.size() >= 80) break;
+                    if (dumped.size() >= 18) break;
                     String key = fn.getEntryPoint().toString();
                     if (!dumped.add(key)) continue;
                     out.write("\n--- FUNCTION " + key + " " + fn.getName() + " ---\n");
                     out.write("REFERENCED AT " + ref.getFromAddress() + "\n");
-                    DecompileResults result = decomp.decompileFunction(fn, 90, monitor);
+                    DecompileResults result = decomp.decompileFunction(fn, 20, monitor);
                     if (result != null && result.decompileCompleted()) {
                         out.write(result.getDecompiledFunction().getC());
                     } else {
