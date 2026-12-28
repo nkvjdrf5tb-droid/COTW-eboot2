@@ -1,0 +1,1 @@
+Automated static-analysis support for the CUSA08661 v2.11 EBOOT. The Ghidra workflow exports decompilations of functions that reference selected gameplay, inventory, ammunition, and progression metadata strings. The output is for reverse-engineering and does not itself contain verified cheat patches.
