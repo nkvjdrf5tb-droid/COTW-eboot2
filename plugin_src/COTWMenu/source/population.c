@@ -899,13 +899,21 @@ static int inline_array_at(const AdfFile *adf, size_t base,
     array_type = find_type(adf, member->type_hash);
     if (!array_type || array_type->meta != 4u || !array_type->element_len) return 0;
     element = find_type(adf, array_type->element_hash);
-    if (!element || !element->size ||
-        array_type->element_len > SIZE_MAX / element->size) return 0;
-    bytes = (size_t)array_type->element_len * element->size;
+    if (element && element->size) {
+        if (array_type->element_len > SIZE_MAX / element->size) return 0;
+        *stride = element->size;
+    } else {
+        /* Primitive ADF element types (uint32/uint8) may not have a
+           standalone type record. Derive their width from the fixed array. */
+        if (array_type->size % array_type->element_len != 0u) return 0;
+        *stride = array_type->size / array_type->element_len;
+        if (!*stride) return 0;
+    }
+    if (array_type->element_len > SIZE_MAX / *stride) return 0;
+    bytes = (size_t)array_type->element_len * *stride;
     if (array_type->size < bytes || base > SIZE_MAX - member->offset) return 0;
     *array_at = base + member->offset;
     *count = array_type->element_len;
-    *stride = element->size;
     if (!range_ok(adf->size, *array_at, bytes)) return 0;
     if (element_type) *element_type = element;
     return 1;
@@ -976,8 +984,10 @@ static int add_profile_equipment(AdfFile *adf, const COTWEquipmentMeta *items,
                          &amount_count, &amount_stride, &amount_element)) return 0;
 
     if (unlocked_stride != 4u || owned_stride != 4u || amount_stride != 4u ||
-        unlocked_element->size != 4u || owned_element->size != 4u ||
-        amount_element->size != 4u || owned_count != amount_count) return 0;
+        (unlocked_element && unlocked_element->size != 4u) ||
+        (owned_element && owned_element->size != 4u) ||
+        (amount_element && amount_element->size != 4u) ||
+        owned_count != amount_count) return 0;
 
     if (is_weapon) {
         if (!inline_array_at(adf, profile->offset, weapon_data_m,
