@@ -1,0 +1,46 @@
+name: Build COTWMenu PRX
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - 'plugin_src/COTWMenu/**'
+      - '.github/workflows/build-cotwmenu.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y clang lld llvm make git curl
+      - name: Download OpenOrbis toolchain
+        run: |
+          mkdir -p "$RUNNER_TEMP/oo"
+          curl -fL --retry 3 "https://github.com/OpenOrbis/OpenOrbis-PS4-Toolchain/releases/download/v0.5.4/toolchain-llvm-18.tar.gz" -o "$RUNNER_TEMP/toolchain.tar.gz"
+          tar -xzf "$RUNNER_TEMP/toolchain.tar.gz" -C "$RUNNER_TEMP/oo"
+          TOOLCHAIN="$(find "$RUNNER_TEMP/oo" -name link.x -printf '%h\n' | head -n1)"
+          test -n "$TOOLCHAIN"
+          echo "OO_PS4_TOOLCHAIN=$TOOLCHAIN" >> "$GITHUB_ENV"
+      - name: Fetch GoldHEN SDK and common plugin support
+        run: |
+          git clone --depth 1 https://github.com/GoldHEN/GoldHEN_Plugins_SDK.git "$RUNNER_TEMP/GoldHEN_Plugins_SDK"
+          git clone --depth 1 https://github.com/GoldHEN/GoldHEN_Plugins_Repository.git "$RUNNER_TEMP/GoldHEN_Plugins_Repository"
+          cp -a "$RUNNER_TEMP/GoldHEN_Plugins_Repository/common" ./common
+          echo "GOLDHEN_SDK=$RUNNER_TEMP/GoldHEN_Plugins_SDK" >> "$GITHUB_ENV"
+      - name: Build GoldHEN SDK
+        run: make -C "$GOLDHEN_SDK" OO_PS4_TOOLCHAIN="$OO_PS4_TOOLCHAIN"
+      - name: Build COTWMenu
+        run: make -C plugin_src/COTWMenu OO_PS4_TOOLCHAIN="$OO_PS4_TOOLCHAIN" GOLDHEN_SDK="$GOLDHEN_SDK"
+      - name: Publish PRX artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: COTWMenu-prx
+          path: bin/plugins/prx_final/COTWMenu.prx
+          if-no-files-found: error
+          retention-days: 14
