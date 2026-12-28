@@ -35,6 +35,11 @@ typedef int32_t (*sceVideoOutSubmitFlip_t)(
     int32_t handle, int32_t bufferIndex,
     uint32_t flipMode, int64_t flipArg);
 
+typedef int32_t (*sceGnmSubmitAndFlipCommandBuffers_t)(
+    uint32_t count, void *dcb_addrs[], uint32_t *dcb_sizes,
+    void *ccb_addrs[], uint32_t *ccb_sizes, uint32_t video_handle,
+    uint32_t buffer_index, uint32_t flip_mode, int64_t flip_arg);
+
 typedef int32_t (*sceGnmSubmitAndFlipCommandBuffersForWorkload_t)(
     uint32_t workload, uint32_t count, void *const dcb_addrs[],
     uint32_t *dcb_sizes, void *const ccb_addrs[],
@@ -64,10 +69,12 @@ static OverlayState g_overlay;
 
 static Detour g_hook_register_buffers;
 static Detour g_hook_submit_flip;
+static Detour g_hook_gnm_normal_flip;
 static Detour g_hook_gnm_submit_flip;
 
 static sceVideoOutRegisterBuffers_t g_orig_register_buffers = NULL;
 static sceVideoOutSubmitFlip_t      g_orig_submit_flip      = NULL;
+static sceGnmSubmitAndFlipCommandBuffers_t g_orig_gnm_normal_flip = NULL;
 static sceGnmSubmitAndFlipCommandBuffersForWorkload_t g_orig_gnm_submit_flip = NULL;
 
 static overlay_draw_cb_t g_draw_callback = NULL;
@@ -243,6 +250,29 @@ static int32_t hooked_submit_flip(
         return -1;
     }
     return g_orig_submit_flip(handle, bufferIndex, flipMode, flipArg);
+}
+
+static int32_t hooked_gnm_normal_submit_flip(
+    uint32_t count, void *dcb_addrs[], uint32_t *dcb_sizes,
+    void *ccb_addrs[], uint32_t *ccb_sizes, uint32_t video_handle,
+    uint32_t buffer_index, uint32_t flip_mode, int64_t flip_arg)
+{
+    if (!g_overlay.first_flip_logged) {
+        g_overlay.first_flip_logged = true;
+        LOG_INFO("First standard GNM flip: idx=%u has_cb=%d bufs=%d",
+            buffer_index, g_draw_callback != NULL, g_overlay.buffer_count);
+    }
+    g_last_flip_us = sceKernelGetProcessTime();
+    overlay_draw_cb_t cb = g_draw_callback;
+    if (cb && g_overlay.width > 0 &&
+        buffer_index < ABS_MAX_BUFFERS && g_overlay.buffers[buffer_index]) {
+        uint32_t *fb = (uint32_t *)g_overlay.buffers[buffer_index];
+        cb(fb, g_overlay.pitch, g_overlay.width, g_overlay.height);
+    }
+    g_last_flipped_idx = (int32_t)buffer_index;
+    if (!g_orig_gnm_normal_flip) return -1;
+    return g_orig_gnm_normal_flip(count, dcb_addrs, dcb_sizes, ccb_addrs,
+        ccb_sizes, video_handle, buffer_index, flip_mode, flip_arg);
 }
 
 static int32_t hooked_gnm_submit_flip(
@@ -705,6 +735,7 @@ int32_t overlay_init(void) {
 
     void *addr_register = NULL;
     void *addr_flip     = NULL;
+    void *addr_gnm_normal_flip = NULL;
     void *addr_gnm_flip = NULL;
 
     /*
@@ -724,9 +755,12 @@ int32_t overlay_init(void) {
 
     int gnm_handle = sceKernelLoadStartModule(
         "libSceGnmDriver.sprx", 0, NULL, 0, NULL, NULL);
-    if (gnm_handle >= 0)
+    if (gnm_handle >= 0) {
+        sceKernelDlsym(gnm_handle,
+            "sceGnmSubmitAndFlipCommandBuffers", &addr_gnm_normal_flip);
         sceKernelDlsym(gnm_handle,
             "sceGnmSubmitAndFlipCommandBuffersForWorkload", &addr_gnm_flip);
+    }
     if (!addr_gnm_flip) {
         int32_t found_gnm = find_module_handle("GnmDriver");
         if (found_gnm >= 0)
@@ -792,6 +826,17 @@ int32_t overlay_init(void) {
         LOG_ERROR("Failed to resolve sceVideoOutSubmitFlip");
     }
 
+    if (addr_gnm_normal_flip) {
+        Detour_Construct(&g_hook_gnm_normal_flip, DetourMode_x64);
+        Detour_DetourFunction(&g_hook_gnm_normal_flip,
+            (uint64_t)addr_gnm_normal_flip, hooked_gnm_normal_submit_flip);
+        g_orig_gnm_normal_flip =
+            (sceGnmSubmitAndFlipCommandBuffers_t)g_hook_gnm_normal_flip.StubPtr;
+        LOG_INFO("Hooked standard GNM flip @ %p", addr_gnm_normal_flip);
+    } else {
+        LOG_WARN("Could not resolve standard GNM flip");
+    }
+
     if (addr_gnm_flip) {
         Detour_Construct(&g_hook_gnm_submit_flip, DetourMode_x64);
         Detour_DetourFunction(&g_hook_gnm_submit_flip,
@@ -804,7 +849,7 @@ int32_t overlay_init(void) {
     }
 
     g_overlay.hooks_installed = (addr_register != NULL) &&
-        (addr_flip != NULL || addr_gnm_flip != NULL);
+        (addr_flip != NULL || addr_gnm_normal_flip != NULL || addr_gnm_flip != NULL);
     g_overlay.initialized = true;
 
     if (g_overlay.hooks_installed)
@@ -833,6 +878,10 @@ void overlay_cleanup(void) {
             Detour_RestoreFunction(&g_hook_submit_flip);
             Detour_Destroy(&g_hook_submit_flip);
         }
+        if (g_orig_gnm_normal_flip) {
+            Detour_RestoreFunction(&g_hook_gnm_normal_flip);
+            Detour_Destroy(&g_hook_gnm_normal_flip);
+        }
         if (g_orig_gnm_submit_flip) {
             Detour_RestoreFunction(&g_hook_gnm_submit_flip);
             Detour_Destroy(&g_hook_gnm_submit_flip);
@@ -842,6 +891,7 @@ void overlay_cleanup(void) {
     memset(&g_overlay, 0, sizeof(g_overlay));
     g_orig_register_buffers = NULL;
     g_orig_submit_flip      = NULL;
+    g_orig_gnm_normal_flip  = NULL;
     g_orig_gnm_submit_flip  = NULL;
 
     LOG_INFO("Overlay hooks removed");
