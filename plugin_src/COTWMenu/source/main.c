@@ -35,9 +35,9 @@ static struct proc_info g_procInfo;
 
 #define BUTTON_MENU_COMBO (SCE_PAD_BUTTON_R1 | SCE_PAD_BUTTON_SQUARE)
 #define MAX_MONEY_VALUE 9999999U
-#define MAX_SKILL_VALUE 99U
-#define MAX_PERK_VALUE 99U
-#define MAX_EXPERIENCE_VALUE 9999999U
+#define MAX_SKILL_VALUE 22U
+#define MAX_PERK_VALUE 22U
+#define MAX_EXPERIENCE_VALUE 293384U
 
 typedef struct {
     uint64_t info_address;
@@ -65,7 +65,7 @@ static const char *g_menuItems[] = {
     "Max Perk Points",
     "Max Experience",
     "Max Level",
-    "Great Ones + Rare Furs (All Reserves)", 
+    "Great Ones + Rare Furs (All Reserves)",
     "Give All Weapons",
     "Give All Ammo",
     "Restore All Save Backups",
@@ -152,7 +152,7 @@ static bool save_file_edits_allowed(void) {
     if (!proc_read(game_object, &vtable, sizeof(vtable)) ||
         vtable != g_procInfo.base_address + COTW_PLAYER_INFO_VTABLE_OFFSET ||
         !proc_read(game_object + COTW_PLAYER_READY_OFFSET, &ready, sizeof(ready))) {
-        Notify(TEX_ICON_SYSTEM, "COTWMenu: Cannot verify the game state; save edit blocked.");
+        set_menu_status("SAVE EDIT BLOCKED: GAME STATE UNAVAILABLE");
         return false;
     }
 
@@ -166,7 +166,7 @@ static bool save_file_edits_allowed(void) {
 static void show_stats(void) {
     PlayerStats s;
     if (!get_player_stats(&s)) {
-        Notify(TEX_ICON_SYSTEM, "COTWMenu: Player data is not ready.");
+        set_menu_status("PLAYER DATA NOT READY - LOAD INTO A RESERVE");
         return;
     }
     snprintf(g_menuStatus, sizeof(g_menuStatus),
@@ -220,7 +220,9 @@ static void draw_menu_overlay(uint32_t *fb, uint32_t pitch, uint32_t width, uint
         overlay_draw_text(fb, pitch, x + 78, rowY + 4, g_menuItems[i], (i == g_menuIndex) ? white : muted, rowBg);
     }
     overlay_draw_rect(fb, pitch, x + 28, y + panelH - 62, panelW - 56, 1, border);
-    overlay_draw_text(fb, pitch, x + 30, y + panelH - 42, g_menuStatus, white, panel);
+    char statusLine[80];
+    snprintf(statusLine, sizeof(statusLine), "%.74s", g_menuStatus);
+    overlay_draw_text(fb, pitch, x + 30, y + panelH - 42, statusLine, white, panel);
     overlay_draw_text(fb, pitch, x + 30, y + panelH - 24,
         "UP/DOWN: SELECT     X: ACTIVATE     CIRCLE: CLOSE     R1+SQUARE: TOGGLE", muted, panel);
 }
