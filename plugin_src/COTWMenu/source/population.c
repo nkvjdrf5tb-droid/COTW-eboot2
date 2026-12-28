@@ -1023,8 +1023,17 @@ static int add_profile_equipment(AdfFile *adf, const COTWEquipmentMeta *items,
                  item->amount ? item->amount : 1u);
             changed++;
             if (stats) stats->items_added++;
-        } else if (stats) {
-            stats->already_owned++;
+        } else {
+            uint32_t current_amount = rd32(adf->data + amount_at +
+                                           (size_t)owned_slot * amount_stride);
+            if (current_amount < item->amount) {
+                wr32((uint8_t *)adf->data + amount_at +
+                     (size_t)owned_slot * amount_stride,
+                     item->amount ? item->amount : 1u);
+                changed++;
+                if (stats) stats->items_topped_up++;
+            }
+            if (stats) stats->already_owned++;
         }
 
         if (is_weapon) {
