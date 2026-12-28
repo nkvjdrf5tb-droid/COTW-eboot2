@@ -848,7 +848,7 @@ static int directory_has_population(const char *path) {
     dir = opendir(slots);
     if (!dir) return 0;
     while ((entry = readdir(dir)) != NULL) {
-        if (is_profile_file(entry->d_name)) {
+        if (is_population_file(entry->d_name) || is_profile_file(entry->d_name)) {
             found = 1;
             break;
         }
