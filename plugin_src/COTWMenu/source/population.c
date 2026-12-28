@@ -1213,18 +1213,11 @@ int population_patch_all(uint32_t mode, PopulationPatchStats *stats) {
     return local.files_patched > 0;
 }
 
-int population_restore_all(PopulationPatchStats *stats) {
-    char directory[PATH_MAX];
-    DIR *dir;
+static void restore_backups_in_directory(const char *directory,
+                                          PopulationPatchStats *local) {
+    DIR *dir = opendir(directory);
     struct dirent *entry;
-    PopulationPatchStats local;
-
-    memset(&local, 0, sizeof(local));
-    if (stats) memset(stats, 0, sizeof(*stats));
-    if (!find_save_directory(directory, sizeof(directory))) return 0;
-
-    dir = opendir(directory);
-    if (!dir) return 0;
+    if (!dir) return;
 
     while ((entry = readdir(dir)) != NULL) {
         size_t name_len = strlen(entry->d_name);
@@ -1235,37 +1228,45 @@ int population_restore_all(PopulationPatchStats *stats) {
         struct stat st;
 
         if (name_len <= suffix_len ||
-            strcmp(entry->d_name + name_len - suffix_len, BACKUP_SUFFIX) != 0) {
+            strcmp(entry->d_name + name_len - suffix_len, BACKUP_SUFFIX) != 0)
             continue;
-        }
 
         if (snprintf(backup_path, sizeof(backup_path), "%s/%s",
-                     directory, entry->d_name) >= (int)sizeof(backup_path)) {
-            local.files_skipped++;
-            continue;
-        }
-
-        if (snprintf(original_path, sizeof(original_path), "%s/%.*s",
+                     directory, entry->d_name) >= (int)sizeof(backup_path) ||
+            snprintf(original_path, sizeof(original_path), "%s/%.*s",
                      directory, (int)(name_len - suffix_len), entry->d_name) >=
-            (int)sizeof(original_path)) {
-            local.files_skipped++;
+                     (int)sizeof(original_path)) {
+            local->files_skipped++;
             continue;
         }
 
         if (!read_whole_file(backup_path, &backup, &backup_size, &st)) {
-            local.files_skipped++;
+            local->files_skipped++;
             continue;
         }
 
-        if (write_atomic(original_path, backup, backup_size, st.st_mode & 0777)) {
-            local.files_patched++;
-        } else {
-            local.files_skipped++;
-        }
+        if (write_atomic(original_path, backup, backup_size, st.st_mode & 0777))
+            local->files_patched++;
+        else
+            local->files_skipped++;
         free(backup);
     }
-
     closedir(dir);
+}
+
+int population_restore_all(PopulationPatchStats *stats) {
+    char directory[PATH_MAX], slots[PATH_MAX];
+    PopulationPatchStats local;
+
+    memset(&local, 0, sizeof(local));
+    if (stats) memset(stats, 0, sizeof(*stats));
+    if (!find_save_directory(directory, sizeof(directory))) return 0;
+
+    restore_backups_in_directory(directory, &local);
+    if (snprintf(slots, sizeof(slots), "%s/slots", directory) <
+        (int)sizeof(slots))
+        restore_backups_in_directory(slots, &local);
+
     if (stats) *stats = local;
     return local.files_patched > 0;
 }
