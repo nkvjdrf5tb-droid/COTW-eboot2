@@ -30,6 +30,8 @@ static struct proc_info g_procInfo;
 #define COTW_SKILL_POINTS_OFFSET 0x14ULL /* m_SkillPoints at global + 0x37c */
 #define COTW_PERK_POINTS_OFFSET 0x18ULL  /* m_PerkPoints at global + 0x380 */
 #define COTW_EXPERIENCE_OFFSET 0x10ULL  /* m_Experience at global + 0x378 */
+#define COTW_LEVEL_OFFSET 0x0cULL       /* m_Level at global + 0x374 */
+#define MAX_LEVEL_VALUE 60U
 
 #define BUTTON_MENU_COMBO (SCE_PAD_BUTTON_R1 | SCE_PAD_BUTTON_SQUARE)
 #define MAX_MONEY_VALUE 9999999U
@@ -43,10 +45,17 @@ typedef struct {
     uint32_t skill_points;
     uint32_t perk_points;
     uint32_t experience;
+    uint32_t level;
 } PlayerStats;
 
 static bool g_menuOpen = false;
 static int g_menuIndex = 0;
+static char g_menuStatus[192] = "READY  /  SELECT AN OPTION";
+
+static void set_menu_status(const char *message) {
+    if (!message) message = "";
+    snprintf(g_menuStatus, sizeof(g_menuStatus), "%s", message);
+}
 static uint32_t g_previousButtons = 0;
 static void draw_menu_overlay(uint32_t *fb, uint32_t pitch, uint32_t width, uint32_t height);
 
@@ -55,7 +64,8 @@ static const char *g_menuItems[] = {
     "Max Skill Points",
     "Max Perk Points",
     "Max Experience",
-    "Great Ones + Rare Furs (All Reserves)",
+    "Max Level",
+    "Great Ones + Rare Furs (All Reserves)", 
     "Give All Weapons",
     "Give All Ammo",
     "Restore All Save Backups",
@@ -112,11 +122,12 @@ static bool get_player_stats(PlayerStats *stats) {
     if (!proc_read(info + COTW_SKILL_POINTS_OFFSET, &current.skill_points, sizeof(current.skill_points))) return false;
     if (!proc_read(info + COTW_PERK_POINTS_OFFSET, &current.perk_points, sizeof(current.perk_points))) return false;
     if (!proc_read(info + COTW_EXPERIENCE_OFFSET, &current.experience, sizeof(current.experience))) return false;
+    if (!proc_read(info + COTW_LEVEL_OFFSET, &current.level, sizeof(current.level))) return false;
 
     if (current.money > 1000000000U ||
         current.skill_points > 1000000U ||
         current.perk_points > 1000000U ||
-        current.experience > 2000000000U) return false;
+        current.experience > 2000000000U || current.level > 1000U) return false;
 
     *stats = current;
     return true;
@@ -124,7 +135,7 @@ static bool get_player_stats(PlayerStats *stats) {
 
 static bool save_file_edits_allowed(void) {
     if (!g_procInfo.base_address) {
-        Notify(TEX_ICON_SYSTEM, "COTWMenu: Cannot verify the game state; save edit blocked.");
+        set_menu_status("SAVE EDIT BLOCKED: GAME STATE UNAVAILABLE");
         return false;
     }
 
@@ -132,7 +143,7 @@ static bool save_file_edits_allowed(void) {
     if (!proc_read(g_procInfo.base_address + COTW_GLOBAL_PTR_OFFSET,
                    &game_object, sizeof(game_object)) ||
         game_object < 0x100000ULL || game_object >= 0x800000000000ULL) {
-        Notify(TEX_ICON_SYSTEM, "COTWMenu: Cannot verify the game state; save edit blocked.");
+        set_menu_status("SAVE EDIT BLOCKED: GAME STATE UNAVAILABLE");
         return false;
     }
 
@@ -146,8 +157,7 @@ static bool save_file_edits_allowed(void) {
     }
 
     if (ready != 0) {
-        Notify(TEX_ICON_SYSTEM,
-               "COTWMenu: Restart the game, then edit saves before loading a reserve.");
+        set_menu_status("GO TO MAIN MENU BEFORE EDITING SAVES");
         return false;
     }
     return true;
@@ -159,9 +169,9 @@ static void show_stats(void) {
         Notify(TEX_ICON_SYSTEM, "COTWMenu: Player data is not ready.");
         return;
     }
-    Notify(TEX_ICON_SYSTEM,
-           "COTWMenu Player Stats\nMoney: %u\nSkill Points: %u\nPerk Points: %u\nXP: %u",
-           s.money, s.skill_points, s.perk_points, s.experience);
+    snprintf(g_menuStatus, sizeof(g_menuStatus),
+             "PLAYER STATS  LVL %u  |  MONEY %u  |  SKILL %u  |  PERK %u  |  XP %u",
+             s.level, s.money, s.skill_points, s.perk_points, s.experience);
 }
 
 static void show_menu(void) {
@@ -193,8 +203,8 @@ static void draw_menu_overlay(uint32_t *fb, uint32_t pitch, uint32_t width, uint
     overlay_draw_rect(fb, pitch, x + 28, y + 92, panelW - 56, 2, border);
     if (cached_stats_valid) {
         char line[160];
-        snprintf(line, sizeof(line), "MONEY: %u     SKILL: %u     PERK: %u     XP: %u",
-                 cached_stats.money, cached_stats.skill_points, cached_stats.perk_points, cached_stats.experience);
+        snprintf(line, sizeof(line), "LEVEL: %u     MONEY: %u     SKILL: %u     PERK: %u     XP: %u",
+                 cached_stats.level, cached_stats.money, cached_stats.skill_points, cached_stats.perk_points, cached_stats.experience);
         overlay_draw_text(fb, pitch, x + 30, y + 112, line, white, panel);
     } else overlay_draw_text(fb, pitch, x + 30, y + 112, "PLAYER DATA: WAITING FOR GAME", muted, panel);
     overlay_draw_rect(fb, pitch, x + 28, y + 138, panelW - 56, 1, border);
@@ -210,44 +220,27 @@ static void draw_menu_overlay(uint32_t *fb, uint32_t pitch, uint32_t width, uint
         overlay_draw_text(fb, pitch, x + 78, rowY + 4, g_menuItems[i], (i == g_menuIndex) ? white : muted, rowBg);
     }
     overlay_draw_rect(fb, pitch, x + 28, y + panelH - 62, panelW - 56, 1, border);
-    overlay_draw_text(fb, pitch, x + 30, y + panelH - 42,
+    overlay_draw_text(fb, pitch, x + 30, y + panelH - 42, g_menuStatus, white, panel);
+    overlay_draw_text(fb, pitch, x + 30, y + panelH - 24,
         "UP/DOWN: SELECT     X: ACTIVATE     CIRCLE: CLOSE     R1+SQUARE: TOGGLE", muted, panel);
 }
 
 static void apply_menu_item(void) {
-    if (g_menuIndex == 4) {
+    if (g_menuIndex == 5) {
         if (!save_file_edits_allowed()) return;
         PopulationPatchStats population;
         if (population_patch_all(POPULATION_PATCH_RARE | POPULATION_PATCH_GREAT_ONES,
                                  &population)) {
-            Notify(TEX_ICON_SYSTEM,
-                   "Population updated: %u files\nGreat Ones: %u\nRare Furs: %u\nLoad a reserve to apply.",
-                   population.files_patched, population.great_ones_created,
-                   population.rare_furs_created);
+            snprintf(g_menuStatus, sizeof(g_menuStatus),
+                     "POPULATION UPDATED: %u FILES / %u GREAT ONES / %u RARES",
+                     population.files_patched, population.great_ones_created,
+                     population.rare_furs_created);
         } else if (population.files_seen == 0) {
-            Notify(TEX_ICON_SYSTEM,
-                   "COTWMenu: No population files found. Use this at the main menu.");
+            set_menu_status("NO POPULATION FILES FOUND - USE MAIN MENU");
         } else {
-            Notify(TEX_ICON_SYSTEM,
-                   "COTWMenu: No compatible files changed. Skipped: %u",
-                   population.files_skipped);
-        }
-        return;
-    }
-
-    if (g_menuIndex == 5) {
-        if (!save_file_edits_allowed()) return;
-        EquipmentPatchStats equipment;
-        if (profile_give_all_weapons(&equipment)) {
-            Notify(TEX_ICON_SYSTEM,
-                   "Weapons added: %u\nUnlocked: %u\nTopped up: %u\nWeapon records: %u\nBackup saved. Close and reopen game.",
-                   equipment.items_added, equipment.items_unlocked,
-                   equipment.items_topped_up, equipment.weapon_records_added);
-        } else if (equipment.already_owned > 0) {
-            Notify(TEX_ICON_SYSTEM, "Weapons already owned: %u. No changes needed.",
-                   equipment.already_owned);
-        } else {
-            Notify(TEX_ICON_SYSTEM, "COTWMenu: Player profile not found or unsupported.");
+            snprintf(g_menuStatus, sizeof(g_menuStatus),
+                     "NO COMPATIBLE FILES CHANGED - SKIPPED %u",
+                     population.files_skipped);
         }
         return;
     }
@@ -255,35 +248,52 @@ static void apply_menu_item(void) {
     if (g_menuIndex == 6) {
         if (!save_file_edits_allowed()) return;
         EquipmentPatchStats equipment;
-        if (profile_give_all_ammo(&equipment)) {
-            Notify(TEX_ICON_SYSTEM,
-                   "Ammo types added: %u\nUnlocked: %u\nTopped up: %u\nBackup saved. Close and reopen game.",
-                   equipment.items_added, equipment.items_unlocked,
-                   equipment.items_topped_up);
+        if (profile_give_all_weapons(&equipment)) {
+            snprintf(g_menuStatus, sizeof(g_menuStatus),
+                     "WEAPONS: +%u / UNLOCKED %u / TOPPED UP %u - RESTART GAME",
+                     equipment.items_added, equipment.items_unlocked,
+                     equipment.items_topped_up);
         } else if (equipment.already_owned > 0) {
-            Notify(TEX_ICON_SYSTEM, "Ammo already owned: %u. No changes needed.",
-                   equipment.already_owned);
+            snprintf(g_menuStatus, sizeof(g_menuStatus),
+                     "WEAPONS ALREADY OWNED: %u", equipment.already_owned);
         } else {
-            Notify(TEX_ICON_SYSTEM, "COTWMenu: Player profile not found or unsupported.");
+            set_menu_status("WEAPON EDIT FAILED - PROFILE NOT FOUND/UNSUPPORTED");
         }
         return;
     }
 
     if (g_menuIndex == 7) {
         if (!save_file_edits_allowed()) return;
+        EquipmentPatchStats equipment;
+        if (profile_give_all_ammo(&equipment)) {
+            snprintf(g_menuStatus, sizeof(g_menuStatus),
+                     "AMMO: +%u / UNLOCKED %u / TOPPED UP %u - RESTART GAME",
+                     equipment.items_added, equipment.items_unlocked,
+                     equipment.items_topped_up);
+        } else if (equipment.already_owned > 0) {
+            snprintf(g_menuStatus, sizeof(g_menuStatus),
+                     "AMMO ALREADY OWNED: %u", equipment.already_owned);
+        } else {
+            set_menu_status("AMMO EDIT FAILED - PROFILE NOT FOUND/UNSUPPORTED");
+        }
+        return;
+    }
+
+    if (g_menuIndex == 8) {
+        if (!save_file_edits_allowed()) return;
         PopulationPatchStats population;
         if (population_restore_all(&population)) {
-            Notify(TEX_ICON_SYSTEM, "Restored %u save files from backup.",
-                   population.files_patched);
+            snprintf(g_menuStatus, sizeof(g_menuStatus),
+                     "RESTORED %u SAVE FILES FROM BACKUP", population.files_patched);
         } else {
-            Notify(TEX_ICON_SYSTEM, "COTWMenu: No save backups found.");
+            set_menu_status("NO SAVE BACKUPS FOUND");
         }
         return;
     }
 
     PlayerStats s;
     if (!get_player_stats(&s)) {
-        Notify(TEX_ICON_SYSTEM, "COTWMenu: Player data is not ready.");
+        set_menu_status("PLAYER DATA NOT READY - LOAD INTO A RESERVE");
         return;
     }
 
@@ -296,22 +306,25 @@ static void apply_menu_item(void) {
         case 1: value = MAX_SKILL_VALUE; address = s.info_address + COTW_SKILL_POINTS_OFFSET; break;
         case 2: value = MAX_PERK_VALUE; address = s.info_address + COTW_PERK_POINTS_OFFSET; break;
         case 3: value = MAX_EXPERIENCE_VALUE; address = s.info_address + COTW_EXPERIENCE_OFFSET; break;
-        case 8: show_stats(); return;
-        case 9: g_menuOpen = false; Notify(TEX_ICON_SYSTEM, "COTWMenu closed."); return;
+        case 4: value = MAX_LEVEL_VALUE; address = s.info_address + COTW_LEVEL_OFFSET; break;
+        case 9: show_stats(); return;
+        case 10: g_menuOpen = false; set_menu_status("MENU CLOSED"); return;
         default: return;
     }
 
     if (!proc_write(address, &value, sizeof(value))) {
-        Notify(TEX_ICON_SYSTEM, "COTWMenu: Could not write %s.", label);
+        snprintf(g_menuStatus, sizeof(g_menuStatus), "COULD NOT WRITE %s", label);
         return;
     }
 
     PlayerStats after;
     if (get_player_stats(&after)) {
-        Notify(TEX_ICON_SYSTEM, "%s set.\nMoney: %u\nSkill: %u\nPerk: %u\nXP: %u",
-               label, after.money, after.skill_points, after.perk_points, after.experience);
+        snprintf(g_menuStatus, sizeof(g_menuStatus),
+                 "%s APPLIED  |  LVL %u  MONEY %u  SKILL %u  PERK %u  XP %u",
+                 label, after.level, after.money, after.skill_points,
+                 after.perk_points, after.experience);
     } else {
-        Notify(TEX_ICON_SYSTEM, "%s applied.", label);
+        snprintf(g_menuStatus, sizeof(g_menuStatus), "%s APPLIED", label);
     }
 }
 
@@ -325,7 +338,7 @@ static void process_pad_buttons(uint32_t buttons) {
         if (g_menuOpen) {
             show_menu();
             if (!overlay_is_active())
-                Notify(TEX_ICON_SYSTEM, "COTWMenu: R1+Square detected, but framebuffer overlay is not active.");
+                set_menu_status("OVERLAY NOT ACTIVE - CHECK VIDEO HOOKS");
         }
     } else if (g_menuOpen) {
         if ((buttons & SCE_PAD_BUTTON_UP) && !(g_previousButtons & SCE_PAD_BUTTON_UP)) {
@@ -418,11 +431,11 @@ s32 attr_public plugin_load(s32 argc, const char *argv[]) {
     }
 
     PlayerStats stats;
-    if (get_player_stats(&stats)) {
-        Notify(TEX_ICON_SYSTEM, "COTWMenu loaded. Press R1 + Square to open.");
-    } else {
-        Notify(TEX_ICON_SYSTEM, "COTWMenu loaded. Waiting for player data. Press R1 + Square to open.");
-    }
+    if (get_player_stats(&stats))
+        set_menu_status("READY  /  PRESS R1 + SQUARE TO OPEN");
+    else
+        set_menu_status("LOADED  /  WAITING FOR PLAYER DATA");
+    final_printf("[COTWMenu] Loaded. Press R1 + Square to open.\\n");
 
     return 0;
 }
