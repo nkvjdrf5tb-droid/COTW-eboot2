@@ -57,6 +57,127 @@ static void set_menu_status(const char *message) {
     snprintf(g_menuStatus, sizeof(g_menuStatus), "%s", message);
 }
 static uint32_t g_previousButtons = 0;
+static void draw_menu_overlay(uint32_t *fb, uint32_t pitch, uint32_t width, uint32_t height);
+
+static const char *g_menuItems[] = {
+    "Max Money",
+    "Max Skill Points",
+    "Max Perk Points",
+    "Max Experience",
+    "Max Level",
+    "Great Ones + Rare Furs (All Reserves)",
+    "Give All Weapons",
+    "Give All Ammo",
+    "Restore All Save Backups",
+    "Show Player Stats",
+    "Close Menu"
+};
+
+static bool proc_read(uint64_t address, void *data, uint64_t length) {
+    if (!address || !data || !length) return false;
+    struct proc_rw rw;
+    memset(&rw, 0, sizeof(rw));
+    rw.address = address;
+    rw.data = data;
+    rw.length = length;
+    rw.write_flags = 0;
+    return sys_sdk_proc_rw(&rw) == 0;
+}
+
+static bool proc_write(uint64_t address, const void *data, uint64_t length) {
+    if (!address || !data || !length) return false;
+    struct proc_rw rw;
+    memset(&rw, 0, sizeof(rw));
+    rw.address = address;
+    rw.data = (void *)data;
+    rw.length = length;
+    rw.write_flags = 1;
+    return sys_sdk_proc_rw(&rw) == 0;
+}
+
+static bool get_player_stats(PlayerStats *stats) {
+    if (!stats || !g_procInfo.base_address) return false;
+
+    uint64_t game_object = 0;
+    if (!proc_read(g_procInfo.base_address + COTW_GLOBAL_PTR_OFFSET,
+                   &game_object, sizeof(game_object))) return false;
+
+    if (game_object < 0x100000ULL || game_object >= 0x800000000000ULL) return false;
+
+    uint64_t vtable = 0;
+    if (!proc_read(game_object, &vtable, sizeof(vtable))) return false;
+    if (vtable != g_procInfo.base_address + COTW_PLAYER_INFO_VTABLE_OFFSET) return false;
+
+    uint8_t ready = 0;
+    if (!proc_read(game_object + COTW_PLAYER_READY_OFFSET, &ready, sizeof(ready)) || !ready) {
+        return false;
+    }
+
+    uint64_t info = game_object + COTW_PLAYER_INFO_OFFSET;
+    PlayerStats current;
+    memset(&current, 0, sizeof(current));
+    current.info_address = info;
+
+    if (!proc_read(info + COTW_MONEY_OFFSET, &current.money, sizeof(current.money))) return false;
+    if (!proc_read(info + COTW_SKILL_POINTS_OFFSET, &current.skill_points, sizeof(current.skill_points))) return false;
+    if (!proc_read(info + COTW_PERK_POINTS_OFFSET, &current.perk_points, sizeof(current.perk_points))) return false;
+    if (!proc_read(info + COTW_EXPERIENCE_OFFSET, &current.experience, sizeof(current.experience))) return false;
+    if (!proc_read(info + COTW_LEVEL_OFFSET, &current.level, sizeof(current.level))) return false;
+
+    if (current.money > 1000000000U ||
+        current.skill_points > 1000000U ||
+        current.perk_points > 1000000U ||
+        current.experience > 2000000000U || current.level > 1000U) return false;
+
+    *stats = current;
+    return true;
+}
+
+static bool save_file_edits_allowed(void) {
+    if (!g_procInfo.base_address) {
+        set_menu_status("SAVE EDIT BLOCKED: GAME STATE UNAVAILABLE");
+        return false;
+    }
+
+    uint64_t game_object = 0;
+    if (!proc_read(g_procInfo.base_address + COTW_GLOBAL_PTR_OFFSET,
+                   &game_object, sizeof(game_object)) ||
+        game_object < 0x100000ULL || game_object >= 0x800000000000ULL) {
+        set_menu_status("SAVE EDIT BLOCKED: GAME STATE UNAVAILABLE");
+        return false;
+    }
+
+    uint64_t vtable = 0;
+    uint8_t ready = 1;
+    if (!proc_read(game_object, &vtable, sizeof(vtable)) ||
+        vtable != g_procInfo.base_address + COTW_PLAYER_INFO_VTABLE_OFFSET ||
+        !proc_read(game_object + COTW_PLAYER_READY_OFFSET, &ready, sizeof(ready))) {
+        set_menu_status("SAVE EDIT BLOCKED: GAME STATE UNAVAILABLE");
+        return false;
+    }
+
+    if (ready != 0) {
+        set_menu_status("GO TO MAIN MENU BEFORE EDITING SAVES");
+        return false;
+    }
+    return true;
+}
+
+static void show_stats(void) {
+    PlayerStats s;
+    if (!get_player_stats(&s)) {
+        set_menu_status("PLAYER DATA NOT READY - LOAD INTO A RESERVE");
+        return;
+    }
+    snprintf(g_menuStatus, sizeof(g_menuStatus),
+             "PLAYER STATS  LVL %u  |  MONEY %u  |  SKILL %u  |  PERK %u  |  XP %u",
+             s.level, s.money, s.skill_points, s.perk_points, s.experience);
+}
+
+static void show_menu(void) {
+    /* Rendered continuously by the full-screen framebuffer callback. */
+}
+
 static void draw_menu_overlay(uint32_t *fb, uint32_t pitch, uint32_t width, uint32_t height) {
     if (!g_menuOpen || !fb || width < 800 || height < 600) return;
 
@@ -132,6 +253,7 @@ static void draw_menu_overlay(uint32_t *fb, uint32_t pitch, uint32_t width, uint
         "UP/DOWN: SELECT     X: ACTIVATE     CIRCLE: CLOSE     R1+SQUARE: TOGGLE",
         muted, panel);
 }
+
 static void apply_menu_item(void) {
     if (g_menuIndex == 5) {
         if (!save_file_edits_allowed()) return;
