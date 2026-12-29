@@ -877,33 +877,31 @@ int32_t overlay_init(void) {
     }
 
     /*
-     * Install exactly ONE flip hook. For a CPU framebuffer overlay, hook
-     * VideoOutSubmitFlip first: it is the final handoff after the game's
-     * rendering commands have been submitted, so the overlay is less likely
-     * to be overwritten by GPU work still in flight. GNM hooks are fallback
-     * paths only. Never hook both paths, which can double-render a frame.
+     * Install exactly ONE flip hook. Prefer the standard GNM path, then
+     * workload GNM, and use VideoOut only as a fallback. This is the
+     * previously working hook order for this overlay.
      */
-    if (addr_flip) {
-        Detour_Construct(&g_hook_submit_flip, DetourMode_x64);
-        Detour_DetourFunction(&g_hook_submit_flip,
-            (uint64_t)addr_flip, hooked_submit_flip);
-        g_orig_submit_flip =
-            (sceVideoOutSubmitFlip_t)g_hook_submit_flip.StubPtr;
-        LOG_INFO("Hooked sceVideoOutSubmitFlip primary @ %p", addr_flip);
-    } else if (addr_gnm_normal_flip) {
+    if (addr_gnm_normal_flip) {
         Detour_Construct(&g_hook_gnm_normal_flip, DetourMode_x64);
         Detour_DetourFunction(&g_hook_gnm_normal_flip,
             (uint64_t)addr_gnm_normal_flip, hooked_gnm_normal_submit_flip);
         g_orig_gnm_normal_flip =
             (sceGnmSubmitAndFlipCommandBuffers_t)g_hook_gnm_normal_flip.StubPtr;
-        LOG_INFO("Hooked standard GNM flip fallback @ %p", addr_gnm_normal_flip);
+        LOG_INFO("Hooked standard GNM flip @ %p", addr_gnm_normal_flip);
     } else if (addr_gnm_flip) {
         Detour_Construct(&g_hook_gnm_submit_flip, DetourMode_x64);
         Detour_DetourFunction(&g_hook_gnm_submit_flip,
             (uint64_t)addr_gnm_flip, hooked_gnm_submit_flip);
         g_orig_gnm_submit_flip =
             (sceGnmSubmitAndFlipCommandBuffersForWorkload_t)g_hook_gnm_submit_flip.StubPtr;
-        LOG_INFO("Hooked GNM workload flip fallback @ %p", addr_gnm_flip);
+        LOG_INFO("Hooked GNM workload flip @ %p", addr_gnm_flip);
+    } else if (addr_flip) {
+        Detour_Construct(&g_hook_submit_flip, DetourMode_x64);
+        Detour_DetourFunction(&g_hook_submit_flip,
+            (uint64_t)addr_flip, hooked_submit_flip);
+        g_orig_submit_flip =
+            (sceVideoOutSubmitFlip_t)g_hook_submit_flip.StubPtr;
+        LOG_INFO("Hooked sceVideoOutSubmitFlip fallback @ %p", addr_flip);
     } else {
         LOG_ERROR("No supported flip function resolved");
     }
