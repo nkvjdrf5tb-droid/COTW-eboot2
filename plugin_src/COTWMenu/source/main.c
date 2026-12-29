@@ -180,7 +180,8 @@ static void show_menu(void) {
 
 static void draw_menu_overlay(uint32_t *fb, uint32_t pitch, uint32_t width, uint32_t height) {
     if (!g_menuOpen || !fb || width < 800 || height < 600) return;
-    const int panelW = 700, panelH = 600;
+    /* Slightly larger centered panel; 2x option labels improve TV readability. */
+    const int panelW = 840, panelH = 700;
     const int x = ((int)width - panelW) / 2, y = ((int)height - panelH) / 2;
     const uint32_t panel = OVERLAY_COLOR(13, 22, 28), border = OVERLAY_COLOR(178, 126, 55);
     const uint32_t white = OVERLAY_COLOR(238, 238, 232), muted = OVERLAY_COLOR(160, 174, 174);
@@ -210,14 +211,14 @@ static void draw_menu_overlay(uint32_t *fb, uint32_t pitch, uint32_t width, uint
     overlay_draw_rect(fb, pitch, x + 28, y + 138, panelW - 56, 1, border);
     int count = (int)(sizeof(g_menuItems) / sizeof(g_menuItems[0]));
     for (int i = 0; i < count; i++) {
-        int rowY = y + 146 + i * 36;
+        int rowY = y + 160 + i * 42;
         uint32_t rowBg = (i == g_menuIndex) ? selected : panel;
         if (i == g_menuIndex) {
-            overlay_draw_rect(fb, pitch, x + 24, rowY - 5, panelW - 48, 30, selected);
-            overlay_draw_rect(fb, pitch, x + 24, rowY - 5, 4, 30, accent);
+            overlay_draw_rect(fb, pitch, x + 24, rowY - 5, panelW - 48, 34, selected);
+            overlay_draw_rect(fb, pitch, x + 24, rowY - 5, 4, 34, accent);
         }
         overlay_draw_text_2x(fb, pitch, x + 42, rowY, (i == g_menuIndex) ? ">" : " ", accent, rowBg);
-        overlay_draw_text(fb, pitch, x + 78, rowY + 4, g_menuItems[i], (i == g_menuIndex) ? white : muted, rowBg);
+        overlay_draw_text_2x(fb, pitch, x + 78, rowY, g_menuItems[i], (i == g_menuIndex) ? white : muted, rowBg);
     }
     overlay_draw_rect(fb, pitch, x + 28, y + panelH - 62, panelW - 56, 1, border);
     char statusLine[80];
