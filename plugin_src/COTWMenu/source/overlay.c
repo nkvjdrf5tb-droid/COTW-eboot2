@@ -508,6 +508,10 @@ static inline void overlay_blend_pixel(uint32_t *fb, int x, int y,
  * so we compute tiling once and return the base offset.
  * Caller writes 8 pixels at base + {0,1,2,3,8,9,10,11}.
  */
+/* Two unaligned 128-bit stores write the two four-pixel halves of an
+ * 8-pixel tiled span. The PS4 x86-64 CPU supports unaligned vector stores. */
+typedef uint32_t overlay_u32x4 __attribute__((vector_size(16), may_alias));
+
 static inline uint32_t tile_span_offset(uint32_t ux, uint32_t uy,
                                          uint32_t pix_y, uint32_t mtY,
                                          uint32_t mtRow)
@@ -622,14 +626,9 @@ void overlay_draw_rect(uint32_t *fb, uint32_t pitch,
         /* Aligned 8-pixel spans — batch tiling */
         while (col + 8 <= x1) {
             uint32_t base = overlay_cached_tile_span_offset((uint32_t)col, uy, pix_y, mtY, mtRow);
-            fb[base + 0] = color;
-            fb[base + 1] = color;
-            fb[base + 2] = color;
-            fb[base + 3] = color;
-            fb[base + 8] = color;
-            fb[base + 9] = color;
-            fb[base + 10] = color;
-            fb[base + 11] = color;
+            overlay_u32x4 fill = { color, color, color, color };
+            *(overlay_u32x4 *)(fb + base) = fill;
+            *(overlay_u32x4 *)(fb + base + 8) = fill;
             col += 8;
         }
 
