@@ -110,15 +110,22 @@ static bool g_force_opaque = false;
 static int32_t find_module_handle(const char *name_substr) {
     OrbisKernelModule handles[128];
     size_t available = 0;
+    const size_t capacity = sizeof(handles) / sizeof(handles[0]);
 
-    int32_t rc = sceKernelGetModuleList(handles, sizeof(handles), &available);
+    /*
+     * sceKernelGetModuleList takes a MODULE COUNT, not a byte size.
+     * Its available output is also a count of handles, not a byte count.
+     * Passing sizeof(handles) and dividing available by sizeof(handle)
+     * silently skipped most loaded modules and often missed VideoOut/GNM.
+     */
+    int32_t rc = sceKernelGetModuleList(handles, capacity, &available);
     if (rc != 0) {
         LOG_WARN("sceKernelGetModuleList failed: 0x%08X", rc);
         return -1;
     }
 
-    size_t count = available / sizeof(OrbisKernelModule);
-    if (count > 128) count = 128;
+    size_t count = available;
+    if (count > capacity) count = capacity;
 
     LOG_DEBUG("Scanning %zu loaded modules for '%s'", count, name_substr);
 
@@ -760,11 +767,16 @@ int32_t overlay_init(void) {
         sceKernelDlsym(gnm_handle,
             "sceGnmSubmitAndFlipCommandBuffersForWorkload", &addr_gnm_flip);
     }
-    if (!addr_gnm_flip) {
+    if (!addr_gnm_normal_flip || !addr_gnm_flip) {
         int32_t found_gnm = find_module_handle("GnmDriver");
-        if (found_gnm >= 0)
-            sceKernelDlsym(found_gnm,
-                "sceGnmSubmitAndFlipCommandBuffersForWorkload", &addr_gnm_flip);
+        if (found_gnm >= 0) {
+            if (!addr_gnm_normal_flip)
+                sceKernelDlsym(found_gnm,
+                    "sceGnmSubmitAndFlipCommandBuffers", &addr_gnm_normal_flip);
+            if (!addr_gnm_flip)
+                sceKernelDlsym(found_gnm,
+                    "sceGnmSubmitAndFlipCommandBuffersForWorkload", &addr_gnm_flip);
+        }
     }
 
     /*
