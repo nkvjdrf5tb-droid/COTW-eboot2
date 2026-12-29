@@ -9,6 +9,7 @@
 #include <stdint.h>
 #include <stdbool.h>
 #include <string.h>
+#include <stdlib.h>
 
 #include "plugin_common.h"
 #include "overlay.h"
@@ -78,6 +79,13 @@ static sceGnmSubmitAndFlipCommandBuffers_t g_orig_gnm_normal_flip = NULL;
 static sceGnmSubmitAndFlipCommandBuffersForWorkload_t g_orig_gnm_submit_flip = NULL;
 
 static overlay_draw_cb_t g_draw_callback = NULL;
+
+/* Precomputed tiled framebuffer offsets keep expensive pipe/bank address
+ * calculations out of the per-frame rectangle and large-font render loops. */
+static uint32_t *g_tile_span_cache = NULL;
+static uint32_t g_tile_cache_cols = 0;
+static uint32_t g_tile_cache_rows = 0;
+static void overlay_build_tile_cache(void);
 
 /* Flip timing — used to detect if game is actively flipping */
 static uint64_t g_last_flip_us = 0;
@@ -176,6 +184,7 @@ static int32_t hooked_register_buffers(
             }
         }
         g_overlay.buffer_count += stored;
+        if (stored > 0) overlay_build_tile_cache();
 
         LOG_INFO("Captured %d buffers (%ux%u pitch=%u tmode=%d start=%d total=%d)",
             stored, g_overlay.width, g_overlay.height,
@@ -519,6 +528,52 @@ static inline uint32_t tile_span_offset(uint32_t ux, uint32_t uy,
     return (mtIdx << 13) | (bank << 9) | (pipe << 6) | pix_y;
 }
 
+static void overlay_build_tile_cache(void)
+{
+    free(g_tile_span_cache);
+    g_tile_span_cache = NULL;
+    g_tile_cache_cols = 0;
+    g_tile_cache_rows = 0;
+
+    if (g_overlay.tiling_mode != ORBIS_VIDEO_OUT_TILING_MODE_TILE ||
+        g_overlay.width < 8 || g_overlay.height == 0) return;
+
+    uint32_t cols = g_overlay.width / 8;
+    uint32_t rows = g_overlay.height;
+    size_t entries = (size_t)cols * (size_t)rows;
+    if (cols == 0 || entries / cols != rows ||
+        entries > SIZE_MAX / sizeof(uint32_t)) return;
+
+    uint32_t *cache = (uint32_t *)malloc(entries * sizeof(uint32_t));
+    if (!cache) return;
+
+    uint32_t mtRow = g_overlay.pitch >> 7;
+    for (uint32_t y = 0; y < rows; y++) {
+        uint32_t ly = y & 7;
+        uint32_t pix_y = ((ly & 1) << 2) | ((ly & 2) << 3) | ((ly & 4) << 3);
+        uint32_t mtY = y >> 6;
+        for (uint32_t col = 0; col < cols; col++) {
+            uint32_t x = col * 8;
+            cache[(size_t)y * cols + col] =
+                tile_span_offset(x, y, pix_y, mtY, mtRow);
+        }
+    }
+
+    g_tile_span_cache = cache;
+    g_tile_cache_cols = cols;
+    g_tile_cache_rows = rows;
+}
+
+static inline uint32_t overlay_cached_tile_span_offset(
+    uint32_t ux, uint32_t uy, uint32_t pix_y, uint32_t mtY, uint32_t mtRow)
+{
+    if (g_tile_span_cache && (ux & 7) == 0 &&
+        uy < g_tile_cache_rows && (ux >> 3) < g_tile_cache_cols) {
+        return g_tile_span_cache[(size_t)uy * g_tile_cache_cols + (ux >> 3)];
+    }
+    return tile_span_offset(ux, uy, pix_y, mtY, mtRow);
+}
+
 /* ─── Drawing Primitives ─────────────────────────────────────────── */
 
 void overlay_draw_rect(uint32_t *fb, uint32_t pitch,
@@ -566,7 +621,7 @@ void overlay_draw_rect(uint32_t *fb, uint32_t pitch,
 
         /* Aligned 8-pixel spans — batch tiling */
         while (col + 8 <= x1) {
-            uint32_t base = tile_span_offset((uint32_t)col, uy, pix_y, mtY, mtRow);
+            uint32_t base = overlay_cached_tile_span_offset((uint32_t)col, uy, pix_y, mtY, mtRow);
             fb[base + 0] = color;
             fb[base + 1] = color;
             fb[base + 2] = color;
@@ -675,14 +730,14 @@ void overlay_draw_char_2x(uint32_t *fb, uint32_t pitch,
                 uint32_t mtY = uy >> 6;
 
                 /* Span 0: pixels 0-7 (glyph cols 0-3, each doubled) */
-                uint32_t b0 = tile_span_offset(ux0, uy, pix_y, mtY, mtRow);
+                uint32_t b0 = overlay_cached_tile_span_offset(ux0, uy, pix_y, mtY, mtRow);
                 if (bits & 0x80) { fb[b0+0]=c[0]; fb[b0+1]=c[0]; }
                 if (bits & 0x40) { fb[b0+2]=c[1]; fb[b0+3]=c[1]; }
                 if (bits & 0x20) { fb[b0+8]=c[2]; fb[b0+9]=c[2]; }
                 if (bits & 0x10) { fb[b0+10]=c[3]; fb[b0+11]=c[3]; }
 
                 /* Span 1: pixels 8-15 (glyph cols 4-7, each doubled) */
-                uint32_t b1 = tile_span_offset(ux0 + 8, uy, pix_y, mtY, mtRow);
+                uint32_t b1 = overlay_cached_tile_span_offset(ux0 + 8, uy, pix_y, mtY, mtRow);
                 if (bits & 0x08) { fb[b1+0]=c[4]; fb[b1+1]=c[4]; }
                 if (bits & 0x04) { fb[b1+2]=c[5]; fb[b1+3]=c[5]; }
                 if (bits & 0x02) { fb[b1+8]=c[6]; fb[b1+9]=c[6]; }
@@ -873,6 +928,9 @@ void overlay_cleanup(void) {
     LOG_INFO("Removing VideoOut overlay hooks...");
 
     g_draw_callback = NULL;
+    free(g_tile_span_cache);
+    g_tile_span_cache = NULL;
+    g_tile_cache_cols = g_tile_cache_rows = 0;
 
     if (g_overlay.hooks_installed) {
         if (g_orig_register_buffers) {
