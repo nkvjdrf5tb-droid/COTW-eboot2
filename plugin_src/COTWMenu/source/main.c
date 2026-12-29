@@ -199,14 +199,14 @@ static void draw_menu_overlay(uint32_t *fb, uint32_t pitch, uint32_t width, uint
     overlay_draw_rect(fb, pitch, x, y, panelW, panelH, panel);
     overlay_draw_rect(fb, pitch, x, y, panelW, 5, border);
     overlay_draw_rect(fb, pitch, x, y + panelH - 4, panelW, 4, border);
-    overlay_draw_text_2x(fb, pitch, x + 30, y + 24, "COTW MENU  /  VERSION 2.11", accent, panel);
+    overlay_draw_text_2x(fb, pitch, x + 32, y + 24, "COTW MENU  /  VERSION 2.11", accent, panel);
     overlay_draw_text(fb, pitch, x + 30, y + 66, "THE HUNTER: CALL OF THE WILD", muted, panel);
     overlay_draw_rect(fb, pitch, x + 28, y + 92, panelW - 56, 2, border);
     if (cached_stats_valid) {
         char line[160];
         snprintf(line, sizeof(line), "LEVEL: %u     MONEY: %u     SKILL: %u     PERK: %u     XP: %u",
                  cached_stats.level, cached_stats.money, cached_stats.skill_points, cached_stats.perk_points, cached_stats.experience);
-        overlay_draw_text(fb, pitch, x + 30, y + 112, line, white, panel);
+        overlay_draw_text(fb, pitch, x + 32, y + 112, line, white, panel);
     } else overlay_draw_text(fb, pitch, x + 30, y + 112, "PLAYER DATA: WAITING FOR GAME", muted, panel);
     overlay_draw_rect(fb, pitch, x + 28, y + 138, panelW - 56, 1, border);
     int count = (int)(sizeof(g_menuItems) / sizeof(g_menuItems[0]));
@@ -217,14 +217,14 @@ static void draw_menu_overlay(uint32_t *fb, uint32_t pitch, uint32_t width, uint
             overlay_draw_rect(fb, pitch, x + 24, rowY - 5, panelW - 48, 34, selected);
             overlay_draw_rect(fb, pitch, x + 24, rowY - 5, 4, 34, accent);
         }
-        overlay_draw_text_2x(fb, pitch, x + 42, rowY, (i == g_menuIndex) ? ">" : " ", accent, rowBg);
-        overlay_draw_text_2x(fb, pitch, x + 78, rowY, g_menuItems[i], (i == g_menuIndex) ? white : muted, rowBg);
+        overlay_draw_text_2x(fb, pitch, x + 40, rowY, (i == g_menuIndex) ? ">" : " ", accent, rowBg);
+        overlay_draw_text_2x(fb, pitch, x + 80, rowY, g_menuItems[i], (i == g_menuIndex) ? white : muted, rowBg);
     }
     overlay_draw_rect(fb, pitch, x + 28, y + panelH - 62, panelW - 56, 1, border);
     char statusLine[80];
     snprintf(statusLine, sizeof(statusLine), "%.74s", g_menuStatus);
-    overlay_draw_text(fb, pitch, x + 30, y + panelH - 42, statusLine, white, panel);
-    overlay_draw_text(fb, pitch, x + 30, y + panelH - 24,
+    overlay_draw_text(fb, pitch, x + 32, y + panelH - 42, statusLine, white, panel);
+    overlay_draw_text(fb, pitch, x + 32, y + panelH - 24,
         "UP/DOWN: SELECT     X: ACTIVATE     CIRCLE: CLOSE     R1+SQUARE: TOGGLE", muted, panel);
 }
 
