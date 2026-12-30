@@ -263,12 +263,12 @@ static int32_t hooked_gnm_normal_submit_flip(
             buffer_index, g_draw_callback != NULL, g_overlay.buffer_count);
     }
     g_last_flip_us = sceKernelGetProcessTime();
-    /*
-     * GNM submit-and-flip runs before its queued command buffers finish.
-     * Drawing into the display buffer here is overwritten by the game's
-     * GPU work. Only track the index here; render at the VideoOut flip
-     * boundary after the game's rendering work has been submitted.
-     */
+    overlay_draw_cb_t cb = g_draw_callback;
+    if (cb && g_overlay.width > 0 &&
+        buffer_index < ABS_MAX_BUFFERS && g_overlay.buffers[buffer_index]) {
+        uint32_t *fb = (uint32_t *)g_overlay.buffers[buffer_index];
+        cb(fb, g_overlay.pitch, g_overlay.width, g_overlay.height);
+    }
     g_last_flipped_idx = (int32_t)buffer_index;
     if (!g_orig_gnm_normal_flip) return -1;
     return g_orig_gnm_normal_flip(count, dcb_addrs, dcb_sizes, ccb_addrs,
@@ -287,7 +287,12 @@ static int32_t hooked_gnm_submit_flip(
             buffer_index, g_draw_callback != NULL, g_overlay.buffer_count);
     }
     g_last_flip_us = sceKernelGetProcessTime();
-    /* See standard GNM hook above: do not draw before GPU work completes. */
+    overlay_draw_cb_t cb = g_draw_callback;
+    if (cb && g_overlay.width > 0 &&
+        buffer_index < ABS_MAX_BUFFERS && g_overlay.buffers[buffer_index]) {
+        uint32_t *fb = (uint32_t *)g_overlay.buffers[buffer_index];
+        cb(fb, g_overlay.pitch, g_overlay.width, g_overlay.height);
+    }
     g_last_flipped_idx = (int32_t)buffer_index;
     if (!g_orig_gnm_submit_flip) return -1;
     return g_orig_gnm_submit_flip(workload, count, dcb_addrs, dcb_sizes,
@@ -810,11 +815,10 @@ int32_t overlay_init(void) {
     }
 
     /*
-     * Hook both GNM entry points when available. Different games and
-     * firmware builds submit flips through different entry points; choosing
-     * only the standard entry point can leave the overlay callback dormant
-     * even though controller input is working. Drawing the same opaque menu
-     * more than once on a submitted buffer is harmless.
+     * Install exactly ONE flip hook. The GNM entry points can wrap or route
+     * through one another; detouring all of them adds work to the frame path
+     * and can cause duplicate rendering. Prefer the standard GNM path,
+     * then workload GNM, and use VideoOut only as a fallback.
      */
     if (addr_gnm_normal_flip) {
         Detour_Construct(&g_hook_gnm_normal_flip, DetourMode_x64);
@@ -823,30 +827,23 @@ int32_t overlay_init(void) {
         g_orig_gnm_normal_flip =
             (sceGnmSubmitAndFlipCommandBuffers_t)g_hook_gnm_normal_flip.StubPtr;
         LOG_INFO("Hooked standard GNM flip @ %p", addr_gnm_normal_flip);
-    }
-    if (addr_gnm_flip) {
+    } else if (addr_gnm_flip) {
         Detour_Construct(&g_hook_gnm_submit_flip, DetourMode_x64);
         Detour_DetourFunction(&g_hook_gnm_submit_flip,
             (uint64_t)addr_gnm_flip, hooked_gnm_submit_flip);
         g_orig_gnm_submit_flip =
             (sceGnmSubmitAndFlipCommandBuffersForWorkload_t)g_hook_gnm_submit_flip.StubPtr;
         LOG_INFO("Hooked GNM workload flip @ %p", addr_gnm_flip);
-    }
-    /*
-     * Always hook VideoOutSubmitFlip as the renderer boundary. GNM hooks
-     * above are telemetry/index tracking only: drawing there is too early
-     * because the queued GPU command buffers can overwrite the CPU overlay.
-     */
-    if (addr_flip) {
+    } else if (addr_flip) {
         Detour_Construct(&g_hook_submit_flip, DetourMode_x64);
         Detour_DetourFunction(&g_hook_submit_flip,
             (uint64_t)addr_flip, hooked_submit_flip);
         g_orig_submit_flip =
             (sceVideoOutSubmitFlip_t)g_hook_submit_flip.StubPtr;
-        LOG_INFO("Hooked sceVideoOutSubmitFlip renderer @ %p", addr_flip);
-    }
-    if (!g_orig_gnm_normal_flip && !g_orig_gnm_submit_flip && !g_orig_submit_flip)
+        LOG_INFO("Hooked sceVideoOutSubmitFlip fallback @ %p", addr_flip);
+    } else {
         LOG_ERROR("No supported flip function resolved");
+    }
 
     g_overlay.hooks_installed = (addr_register != NULL) &&
         (g_orig_submit_flip != NULL || g_orig_gnm_normal_flip != NULL ||
