@@ -805,47 +805,71 @@ int32_t overlay_init(void) {
 
     if (addr_register) {
         Detour_Construct(&g_hook_register_buffers, DetourMode_x64);
-        Detour_DetourFunction(&g_hook_register_buffers,
+        void *register_stub = Detour_DetourFunction(&g_hook_register_buffers,
             (uint64_t)addr_register, hooked_register_buffers);
-        g_orig_register_buffers =
-            (sceVideoOutRegisterBuffers_t)g_hook_register_buffers.StubPtr;
-        LOG_INFO("Hooked sceVideoOutRegisterBuffers @ %p", addr_register);
+        if (register_stub) {
+            g_orig_register_buffers = (sceVideoOutRegisterBuffers_t)register_stub;
+            LOG_INFO("Hooked sceVideoOutRegisterBuffers @ %p", addr_register);
+        } else {
+            LOG_ERROR("Detour failed for sceVideoOutRegisterBuffers @ %p", addr_register);
+            Detour_Destroy(&g_hook_register_buffers);
+        }
     } else {
         LOG_ERROR("Failed to resolve sceVideoOutRegisterBuffers");
     }
 
     /*
-     * Install exactly ONE flip hook. The GNM entry points can wrap or route
-     * through one another; detouring all of them adds work to the frame path
-     * and can cause duplicate rendering. Prefer the standard GNM path,
-     * then workload GNM, and use VideoOut only as a fallback.
+     * Install one flip hook. A resolved symbol is not proof that its detour
+     * succeeded: only accept a non-NULL trampoline, then try the next path.
      */
     if (addr_gnm_normal_flip) {
         Detour_Construct(&g_hook_gnm_normal_flip, DetourMode_x64);
-        Detour_DetourFunction(&g_hook_gnm_normal_flip,
+        void *stub = Detour_DetourFunction(&g_hook_gnm_normal_flip,
             (uint64_t)addr_gnm_normal_flip, hooked_gnm_normal_submit_flip);
-        g_orig_gnm_normal_flip =
-            (sceGnmSubmitAndFlipCommandBuffers_t)g_hook_gnm_normal_flip.StubPtr;
-        LOG_INFO("Hooked standard GNM flip @ %p", addr_gnm_normal_flip);
-    } else if (addr_gnm_flip) {
-        Detour_Construct(&g_hook_gnm_submit_flip, DetourMode_x64);
-        Detour_DetourFunction(&g_hook_gnm_submit_flip,
-            (uint64_t)addr_gnm_flip, hooked_gnm_submit_flip);
-        g_orig_gnm_submit_flip =
-            (sceGnmSubmitAndFlipCommandBuffersForWorkload_t)g_hook_gnm_submit_flip.StubPtr;
-        LOG_INFO("Hooked GNM workload flip @ %p", addr_gnm_flip);
-    } else if (addr_flip) {
-        Detour_Construct(&g_hook_submit_flip, DetourMode_x64);
-        Detour_DetourFunction(&g_hook_submit_flip,
-            (uint64_t)addr_flip, hooked_submit_flip);
-        g_orig_submit_flip =
-            (sceVideoOutSubmitFlip_t)g_hook_submit_flip.StubPtr;
-        LOG_INFO("Hooked sceVideoOutSubmitFlip fallback @ %p", addr_flip);
-    } else {
-        LOG_ERROR("No supported flip function resolved");
+        if (stub) {
+            g_orig_gnm_normal_flip = (sceGnmSubmitAndFlipCommandBuffers_t)stub;
+            LOG_INFO("Hooked standard GNM flip @ %p", addr_gnm_normal_flip);
+        } else {
+            LOG_WARN("Standard GNM detour failed @ %p; trying next flip path",
+                addr_gnm_normal_flip);
+            Detour_Destroy(&g_hook_gnm_normal_flip);
+        }
     }
 
-    g_overlay.hooks_installed = (addr_register != NULL) &&
+    if (!g_orig_gnm_normal_flip && addr_gnm_flip) {
+        Detour_Construct(&g_hook_gnm_submit_flip, DetourMode_x64);
+        void *stub = Detour_DetourFunction(&g_hook_gnm_submit_flip,
+            (uint64_t)addr_gnm_flip, hooked_gnm_submit_flip);
+        if (stub) {
+            g_orig_gnm_submit_flip =
+                (sceGnmSubmitAndFlipCommandBuffersForWorkload_t)stub;
+            LOG_INFO("Hooked GNM workload flip @ %p", addr_gnm_flip);
+        } else {
+            LOG_WARN("GNM workload detour failed @ %p; trying VideoOut",
+                addr_gnm_flip);
+            Detour_Destroy(&g_hook_gnm_submit_flip);
+        }
+    }
+
+    if (!g_orig_gnm_normal_flip && !g_orig_gnm_submit_flip && addr_flip) {
+        Detour_Construct(&g_hook_submit_flip, DetourMode_x64);
+        void *stub = Detour_DetourFunction(&g_hook_submit_flip,
+            (uint64_t)addr_flip, hooked_submit_flip);
+        if (stub) {
+            g_orig_submit_flip = (sceVideoOutSubmitFlip_t)stub;
+            LOG_INFO("Hooked sceVideoOutSubmitFlip fallback @ %p", addr_flip);
+        } else {
+            LOG_ERROR("VideoOut flip detour failed @ %p", addr_flip);
+            Detour_Destroy(&g_hook_submit_flip);
+        }
+    }
+
+    if (!g_orig_gnm_normal_flip && !g_orig_gnm_submit_flip &&
+        !g_orig_submit_flip) {
+        LOG_ERROR("No flip detour installed; overlay will not render");
+    }
+
+    g_overlay.hooks_installed = (g_orig_register_buffers != NULL) &&
         (g_orig_submit_flip != NULL || g_orig_gnm_normal_flip != NULL ||
          g_orig_gnm_submit_flip != NULL);
     g_overlay.initialized = true;
@@ -867,23 +891,21 @@ void overlay_cleanup(void) {
 
     g_draw_callback = NULL;
 
-    if (g_overlay.hooks_installed) {
-        if (g_orig_register_buffers) {
-            Detour_RestoreFunction(&g_hook_register_buffers);
-            Detour_Destroy(&g_hook_register_buffers);
-        }
-        if (g_orig_submit_flip) {
-            Detour_RestoreFunction(&g_hook_submit_flip);
-            Detour_Destroy(&g_hook_submit_flip);
-        }
-        if (g_orig_gnm_normal_flip) {
-            Detour_RestoreFunction(&g_hook_gnm_normal_flip);
-            Detour_Destroy(&g_hook_gnm_normal_flip);
-        }
-        if (g_orig_gnm_submit_flip) {
-            Detour_RestoreFunction(&g_hook_gnm_submit_flip);
-            Detour_Destroy(&g_hook_gnm_submit_flip);
-        }
+    if (g_orig_register_buffers) {
+        Detour_RestoreFunction(&g_hook_register_buffers);
+        Detour_Destroy(&g_hook_register_buffers);
+    }
+    if (g_orig_submit_flip) {
+        Detour_RestoreFunction(&g_hook_submit_flip);
+        Detour_Destroy(&g_hook_submit_flip);
+    }
+    if (g_orig_gnm_normal_flip) {
+        Detour_RestoreFunction(&g_hook_gnm_normal_flip);
+        Detour_Destroy(&g_hook_gnm_normal_flip);
+    }
+    if (g_orig_gnm_submit_flip) {
+        Detour_RestoreFunction(&g_hook_gnm_submit_flip);
+        Detour_Destroy(&g_hook_gnm_submit_flip);
     }
 
     memset(&g_overlay, 0, sizeof(g_overlay));
