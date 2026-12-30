@@ -82,6 +82,21 @@ static overlay_draw_cb_t g_draw_callback = NULL;
 /* Flip timing — used to detect if game is actively flipping */
 static uint64_t g_last_flip_us = 0;
 
+/* Release both allocations owned by the GoldHEN detour implementation.
+ * Its standard destroy helper only unmaps StubPtr, leaking TrampolinePtr;
+ * on failed installs it may also call munmap with a NULL stub.
+ */
+static void release_detour(Detour *hook, bool restore) {
+    if (!hook) return;
+    if (restore && hook->StubPtr)
+        Detour_RestoreFunction(hook);
+    if (hook->StubPtr)
+        sceKernelMunmap(hook->StubPtr, hook->StubSize);
+    if (hook->TrampolinePtr)
+        sceKernelMunmap(hook->TrampolinePtr, sizeof(hook->JumpInstructions64));
+    memset(hook, 0, sizeof(*hook));
+}
+
 /* Track last flipped buffer index — safe to draw to from poll loop
  * because GPU is done with it and game won't touch it until recycled. */
 static int32_t g_last_flipped_idx = -1;
@@ -812,7 +827,7 @@ int32_t overlay_init(void) {
             LOG_INFO("Hooked sceVideoOutRegisterBuffers @ %p", addr_register);
         } else {
             LOG_ERROR("Detour failed for sceVideoOutRegisterBuffers @ %p", addr_register);
-            Detour_Destroy(&g_hook_register_buffers);
+            release_detour(&g_hook_register_buffers, false);
         }
     } else {
         LOG_ERROR("Failed to resolve sceVideoOutRegisterBuffers");
@@ -832,7 +847,7 @@ int32_t overlay_init(void) {
         } else {
             LOG_WARN("Standard GNM detour failed @ %p; trying next flip path",
                 addr_gnm_normal_flip);
-            Detour_Destroy(&g_hook_gnm_normal_flip);
+            release_detour(&g_hook_gnm_normal_flip, false);
         }
     }
 
@@ -847,7 +862,7 @@ int32_t overlay_init(void) {
         } else {
             LOG_WARN("GNM workload detour failed @ %p; trying VideoOut",
                 addr_gnm_flip);
-            Detour_Destroy(&g_hook_gnm_submit_flip);
+            release_detour(&g_hook_gnm_submit_flip, false);
         }
     }
 
@@ -860,7 +875,7 @@ int32_t overlay_init(void) {
             LOG_INFO("Hooked sceVideoOutSubmitFlip fallback @ %p", addr_flip);
         } else {
             LOG_ERROR("VideoOut flip detour failed @ %p", addr_flip);
-            Detour_Destroy(&g_hook_submit_flip);
+            release_detour(&g_hook_submit_flip, false);
         }
     }
 
@@ -892,20 +907,16 @@ void overlay_cleanup(void) {
     g_draw_callback = NULL;
 
     if (g_orig_register_buffers) {
-        Detour_RestoreFunction(&g_hook_register_buffers);
-        Detour_Destroy(&g_hook_register_buffers);
+        release_detour(&g_hook_register_buffers, true);
     }
     if (g_orig_submit_flip) {
-        Detour_RestoreFunction(&g_hook_submit_flip);
-        Detour_Destroy(&g_hook_submit_flip);
+        release_detour(&g_hook_submit_flip, true);
     }
     if (g_orig_gnm_normal_flip) {
-        Detour_RestoreFunction(&g_hook_gnm_normal_flip);
-        Detour_Destroy(&g_hook_gnm_normal_flip);
+        release_detour(&g_hook_gnm_normal_flip, true);
     }
     if (g_orig_gnm_submit_flip) {
-        Detour_RestoreFunction(&g_hook_gnm_submit_flip);
-        Detour_Destroy(&g_hook_gnm_submit_flip);
+        release_detour(&g_hook_gnm_submit_flip, true);
     }
 
     memset(&g_overlay, 0, sizeof(g_overlay));
