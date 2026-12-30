@@ -57,136 +57,18 @@ static void set_menu_status(const char *message) {
     snprintf(g_menuStatus, sizeof(g_menuStatus), "%s", message);
 }
 static uint32_t g_previousButtons = 0;
-static void draw_menu_overlay(uint32_t *fb, uint32_t pitch, uint32_t width, uint32_t height);
-
-static const char *g_menuItems[] = {
-    "Max Money",
-    "Max Skill Points",
-    "Max Perk Points",
-    "Max Experience",
-    "Max Level",
-    "Great Ones + Rare Furs (All Reserves)",
-    "Give All Weapons",
-    "Give All Ammo",
-    "Restore All Save Backups",
-    "Show Player Stats",
-    "Close Menu"
-};
-
-static bool proc_read(uint64_t address, void *data, uint64_t length) {
-    if (!address || !data || !length) return false;
-    struct proc_rw rw;
-    memset(&rw, 0, sizeof(rw));
-    rw.address = address;
-    rw.data = data;
-    rw.length = length;
-    rw.write_flags = 0;
-    return sys_sdk_proc_rw(&rw) == 0;
-}
-
-static bool proc_write(uint64_t address, const void *data, uint64_t length) {
-    if (!address || !data || !length) return false;
-    struct proc_rw rw;
-    memset(&rw, 0, sizeof(rw));
-    rw.address = address;
-    rw.data = (void *)data;
-    rw.length = length;
-    rw.write_flags = 1;
-    return sys_sdk_proc_rw(&rw) == 0;
-}
-
-static bool get_player_stats(PlayerStats *stats) {
-    if (!stats || !g_procInfo.base_address) return false;
-
-    uint64_t game_object = 0;
-    if (!proc_read(g_procInfo.base_address + COTW_GLOBAL_PTR_OFFSET,
-                   &game_object, sizeof(game_object))) return false;
-
-    if (game_object < 0x100000ULL || game_object >= 0x800000000000ULL) return false;
-
-    uint64_t vtable = 0;
-    if (!proc_read(game_object, &vtable, sizeof(vtable))) return false;
-    if (vtable != g_procInfo.base_address + COTW_PLAYER_INFO_VTABLE_OFFSET) return false;
-
-    uint8_t ready = 0;
-    if (!proc_read(game_object + COTW_PLAYER_READY_OFFSET, &ready, sizeof(ready)) || !ready) {
-        return false;
-    }
-
-    uint64_t info = game_object + COTW_PLAYER_INFO_OFFSET;
-    PlayerStats current;
-    memset(&current, 0, sizeof(current));
-    current.info_address = info;
-
-    if (!proc_read(info + COTW_MONEY_OFFSET, &current.money, sizeof(current.money))) return false;
-    if (!proc_read(info + COTW_SKILL_POINTS_OFFSET, &current.skill_points, sizeof(current.skill_points))) return false;
-    if (!proc_read(info + COTW_PERK_POINTS_OFFSET, &current.perk_points, sizeof(current.perk_points))) return false;
-    if (!proc_read(info + COTW_EXPERIENCE_OFFSET, &current.experience, sizeof(current.experience))) return false;
-    if (!proc_read(info + COTW_LEVEL_OFFSET, &current.level, sizeof(current.level))) return false;
-
-    if (current.money > 1000000000U ||
-        current.skill_points > 1000000U ||
-        current.perk_points > 1000000U ||
-        current.experience > 2000000000U || current.level > 1000U) return false;
-
-    *stats = current;
-    return true;
-}
-
-static bool save_file_edits_allowed(void) {
-    if (!g_procInfo.base_address) {
-        set_menu_status("SAVE EDIT BLOCKED: GAME STATE UNAVAILABLE");
-        return false;
-    }
-
-    uint64_t game_object = 0;
-    if (!proc_read(g_procInfo.base_address + COTW_GLOBAL_PTR_OFFSET,
-                   &game_object, sizeof(game_object)) ||
-        game_object < 0x100000ULL || game_object >= 0x800000000000ULL) {
-        set_menu_status("SAVE EDIT BLOCKED: GAME STATE UNAVAILABLE");
-        return false;
-    }
-
-    uint64_t vtable = 0;
-    uint8_t ready = 1;
-    if (!proc_read(game_object, &vtable, sizeof(vtable)) ||
-        vtable != g_procInfo.base_address + COTW_PLAYER_INFO_VTABLE_OFFSET ||
-        !proc_read(game_object + COTW_PLAYER_READY_OFFSET, &ready, sizeof(ready))) {
-        set_menu_status("SAVE EDIT BLOCKED: GAME STATE UNAVAILABLE");
-        return false;
-    }
-
-    if (ready != 0) {
-        set_menu_status("GO TO MAIN MENU BEFORE EDITING SAVES");
-        return false;
-    }
-    return true;
-}
-
-static void show_stats(void) {
-    PlayerStats s;
-    if (!get_player_stats(&s)) {
-        set_menu_status("PLAYER DATA NOT READY - LOAD INTO A RESERVE");
-        return;
-    }
-    snprintf(g_menuStatus, sizeof(g_menuStatus),
-             "PLAYER STATS  LVL %u  |  MONEY %u  |  SKILL %u  |  PERK %u  |  XP %u",
-             s.level, s.money, s.skill_points, s.perk_points, s.experience);
-}
-
-static void show_menu(void) {
-    /* Rendered continuously by the full-screen framebuffer callback. */
-}
-
 static void draw_menu_overlay(uint32_t *fb, uint32_t pitch, uint32_t width, uint32_t height) {
     if (!g_menuOpen || !fb || width < 800 || height < 600) return;
-    const int panelW = 700, panelH = 600;
-    const int x = ((int)width - panelW) / 2, y = ((int)height - panelH) / 2;
+
+    /* Use most of the display and render all menu copy at 2x glyph size.
+     * The previous 700x600 panel and 1x option labels were too small on TV. */
+    const int panelW = (int)width - 120;
+    const int panelH = (int)height - 80;
+    const int x = 60, y = 40;
     const uint32_t panel = OVERLAY_COLOR(13, 22, 28), border = OVERLAY_COLOR(178, 126, 55);
     const uint32_t white = OVERLAY_COLOR(238, 238, 232), muted = OVERLAY_COLOR(160, 174, 174);
     const uint32_t selected = OVERLAY_COLOR(53, 83, 91), accent = OVERLAY_COLOR(221, 170, 84);
-    /* Keep the hot flip path cheap: no repeated process-memory reads
-     * and no per-pixel alpha blending while rendering each frame. */
+
     static PlayerStats cached_stats;
     static bool cached_stats_valid = false;
     static uint64_t last_stats_refresh_us = 0;
@@ -195,36 +77,53 @@ static void draw_menu_overlay(uint32_t *fb, uint32_t pitch, uint32_t width, uint
         cached_stats_valid = get_player_stats(&cached_stats);
         last_stats_refresh_us = now_us;
     }
+
     overlay_draw_rect(fb, pitch, x, y, panelW, panelH, panel);
-    overlay_draw_rect(fb, pitch, x, y, panelW, 5, border);
-    overlay_draw_rect(fb, pitch, x, y + panelH - 4, panelW, 4, border);
-    overlay_draw_text_2x(fb, pitch, x + 30, y + 24, "COTW MENU  /  VERSION 2.11", accent, panel);
-    overlay_draw_text(fb, pitch, x + 30, y + 66, "THE HUNTER: CALL OF THE WILD", muted, panel);
-    overlay_draw_rect(fb, pitch, x + 28, y + 92, panelW - 56, 2, border);
+    overlay_draw_rect(fb, pitch, x, y, panelW, 6, border);
+    overlay_draw_rect(fb, pitch, x, y + panelH - 5, panelW, 5, border);
+
+    overlay_draw_text_2x(fb, pitch, x + 42, y + 28,
+                         "COTW MENU  /  VERSION 2.11", accent, panel);
+    overlay_draw_text_2x(fb, pitch, x + 42, y + 62,
+                         "THE HUNTER: CALL OF THE WILD", muted, panel);
+    overlay_draw_rect(fb, pitch, x + 38, y + 100, panelW - 76, 3, border);
+
+    char statsLine[160];
     if (cached_stats_valid) {
-        char line[160];
-        snprintf(line, sizeof(line), "LEVEL: %u     MONEY: %u     SKILL: %u     PERK: %u     XP: %u",
-                 cached_stats.level, cached_stats.money, cached_stats.skill_points, cached_stats.perk_points, cached_stats.experience);
-        overlay_draw_text(fb, pitch, x + 30, y + 112, line, white, panel);
-    } else overlay_draw_text(fb, pitch, x + 30, y + 112, "PLAYER DATA: WAITING FOR GAME", muted, panel);
-    overlay_draw_rect(fb, pitch, x + 28, y + 138, panelW - 56, 1, border);
+        snprintf(statsLine, sizeof(statsLine),
+                 "LEVEL: %u     MONEY: %u     SKILL: %u     PERK: %u     XP: %u",
+                 cached_stats.level, cached_stats.money, cached_stats.skill_points,
+                 cached_stats.perk_points, cached_stats.experience);
+    } else {
+        snprintf(statsLine, sizeof(statsLine), "PLAYER DATA: WAITING FOR GAME");
+    }
+    overlay_draw_text_2x(fb, pitch, x + 42, y + 120, statsLine, white, panel);
+    overlay_draw_rect(fb, pitch, x + 38, y + 158, panelW - 76, 2, border);
+
     int count = (int)(sizeof(g_menuItems) / sizeof(g_menuItems[0]));
+    const int rowStart = y + 178;
+    const int rowStep = 54;
     for (int i = 0; i < count; i++) {
-        int rowY = y + 146 + i * 36;
+        int rowY = rowStart + i * rowStep;
         uint32_t rowBg = (i == g_menuIndex) ? selected : panel;
         if (i == g_menuIndex) {
-            overlay_draw_rect(fb, pitch, x + 24, rowY - 5, panelW - 48, 30, selected);
-            overlay_draw_rect(fb, pitch, x + 24, rowY - 5, 4, 30, accent);
+            overlay_draw_rect(fb, pitch, x + 32, rowY - 7, panelW - 64, 44, selected);
+            overlay_draw_rect(fb, pitch, x + 32, rowY - 7, 6, 44, accent);
         }
-        overlay_draw_text_2x(fb, pitch, x + 42, rowY, (i == g_menuIndex) ? ">" : " ", accent, rowBg);
-        overlay_draw_text(fb, pitch, x + 78, rowY + 4, g_menuItems[i], (i == g_menuIndex) ? white : muted, rowBg);
+        overlay_draw_text_2x(fb, pitch, x + 54, rowY,
+                             (i == g_menuIndex) ? ">" : " ", accent, rowBg);
+        overlay_draw_text_2x(fb, pitch, x + 94, rowY,
+                             g_menuItems[i], (i == g_menuIndex) ? white : muted, rowBg);
     }
-    overlay_draw_rect(fb, pitch, x + 28, y + panelH - 62, panelW - 56, 1, border);
+
+    overlay_draw_rect(fb, pitch, x + 38, y + panelH - 92, panelW - 76, 2, border);
     char statusLine[80];
-    snprintf(statusLine, sizeof(statusLine), "%.74s", g_menuStatus);
-    overlay_draw_text(fb, pitch, x + 30, y + panelH - 42, statusLine, white, panel);
-    overlay_draw_text(fb, pitch, x + 30, y + panelH - 24,
-        "UP/DOWN: SELECT     X: ACTIVATE     CIRCLE: CLOSE     R1+SQUARE: TOGGLE", muted, panel);
+    snprintf(statusLine, sizeof(statusLine), "%.70s", g_menuStatus);
+    overlay_draw_text_2x(fb, pitch, x + 42, y + panelH - 78,
+                         statusLine, white, panel);
+    overlay_draw_text_2x(fb, pitch, x + 42, y + panelH - 42,
+        "UP/DOWN: SELECT     X: ACTIVATE     CIRCLE: CLOSE     R1+SQUARE: TOGGLE",
+        muted, panel);
 }
 
 static void apply_menu_item(void) {
