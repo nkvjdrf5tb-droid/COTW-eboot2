@@ -815,25 +815,26 @@ int32_t overlay_init(void) {
     }
 
     /*
-     * Install exactly ONE flip hook. The GNM entry points can wrap or route
-     * through one another; detouring all of them adds work to the frame path
-     * and can cause duplicate rendering. Prefer the standard GNM path,
-     * then workload GNM, and use VideoOut only as a fallback.
+     * Prefer the workload GNM entry point. COTW can submit its active
+     * presentation through the workload API even when the standard GNM
+     * export is also present; choosing standard GNM first can hook an
+     * exported path that the game never calls. Fall back to standard GNM,
+     * then VideoOut.
      */
-    if (addr_gnm_normal_flip) {
-        Detour_Construct(&g_hook_gnm_normal_flip, DetourMode_x64);
-        Detour_DetourFunction(&g_hook_gnm_normal_flip,
-            (uint64_t)addr_gnm_normal_flip, hooked_gnm_normal_submit_flip);
-        g_orig_gnm_normal_flip =
-            (sceGnmSubmitAndFlipCommandBuffers_t)g_hook_gnm_normal_flip.StubPtr;
-        LOG_INFO("Hooked standard GNM flip @ %p", addr_gnm_normal_flip);
-    } else if (addr_gnm_flip) {
+    if (addr_gnm_flip) {
         Detour_Construct(&g_hook_gnm_submit_flip, DetourMode_x64);
         Detour_DetourFunction(&g_hook_gnm_submit_flip,
             (uint64_t)addr_gnm_flip, hooked_gnm_submit_flip);
         g_orig_gnm_submit_flip =
             (sceGnmSubmitAndFlipCommandBuffersForWorkload_t)g_hook_gnm_submit_flip.StubPtr;
         LOG_INFO("Hooked GNM workload flip @ %p", addr_gnm_flip);
+    } else if (addr_gnm_normal_flip) {
+        Detour_Construct(&g_hook_gnm_normal_flip, DetourMode_x64);
+        Detour_DetourFunction(&g_hook_gnm_normal_flip,
+            (uint64_t)addr_gnm_normal_flip, hooked_gnm_normal_submit_flip);
+        g_orig_gnm_normal_flip =
+            (sceGnmSubmitAndFlipCommandBuffers_t)g_hook_gnm_normal_flip.StubPtr;
+        LOG_INFO("Hooked standard GNM flip @ %p", addr_gnm_normal_flip);
     } else if (addr_flip) {
         Detour_Construct(&g_hook_submit_flip, DetourMode_x64);
         Detour_DetourFunction(&g_hook_submit_flip,
