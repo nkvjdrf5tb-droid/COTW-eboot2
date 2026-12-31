@@ -31,20 +31,8 @@ typedef int32_t (*sceVideoOutRegisterBuffers_t)(
     int32_t handle, int32_t startIndex, void *const *addresses,
     int32_t bufferNum, const OrbisVideoOutBufferAttribute *attribute);
 
-typedef int32_t (*sceVideoOutSubmitFlip_t)(
-    int32_t handle, int32_t bufferIndex,
-    uint32_t flipMode, int64_t flipArg);
-
-typedef int32_t (*sceGnmSubmitAndFlipCommandBuffers_t)(
-    uint32_t count, void *dcb_addrs[], uint32_t *dcb_sizes,
-    void *ccb_addrs[], uint32_t *ccb_sizes, uint32_t video_handle,
-    uint32_t buffer_index, uint32_t flip_mode, int64_t flip_arg);
-
-typedef int32_t (*sceGnmSubmitAndFlipCommandBuffersForWorkload_t)(
-    uint32_t workload, uint32_t count, void *const dcb_addrs[],
-    uint32_t *dcb_sizes, void *const ccb_addrs[],
-    uint32_t *ccb_sizes, uint32_t video_handle, uint32_t buffer_index,
-    uint32_t flip_mode, int64_t flip_arg);
+typedef int32_t (*sceVideoOutGetFlipStatus_t)(
+    int32_t handle, OrbisVideoOutFlipStatus *status);
 
 /* ─── Static State ───────────────────────────────────────────────── */
 
@@ -68,29 +56,23 @@ typedef struct OverlayState {
 static OverlayState g_overlay;
 
 static Detour g_hook_register_buffers;
-static Detour g_hook_submit_flip;
-static Detour g_hook_gnm_normal_flip;
-static Detour g_hook_gnm_submit_flip;
-
 static sceVideoOutRegisterBuffers_t g_orig_register_buffers = NULL;
-static sceVideoOutSubmitFlip_t      g_orig_submit_flip      = NULL;
-static sceGnmSubmitAndFlipCommandBuffers_t g_orig_gnm_normal_flip = NULL;
-static sceGnmSubmitAndFlipCommandBuffersForWorkload_t g_orig_gnm_submit_flip = NULL;
-
+static sceVideoOutGetFlipStatus_t g_get_flip_status = NULL;
 static overlay_draw_cb_t g_draw_callback = NULL;
 
-/* Flip timing — used to detect if game is actively flipping */
+/* VideoOut status identifies the buffer actually being scanned out. */
 static uint64_t g_last_flip_us = 0;
-
-/* Track last flipped buffer index — safe to draw to from poll loop
- * because GPU is done with it and game won't touch it until recycled. */
-static int32_t g_last_flipped_idx = -1;
+static uint64_t g_last_observed_flip_num = UINT64_MAX;
+static uint64_t g_last_drawn_flip_num = UINT64_MAX;
+static int32_t g_last_drawn_buffer = -1;
+static bool g_force_redraw = true;
 
 /* ─── Performance Instrumentation ─────────────────────────────────── */
-static uint64_t g_flip_perf_last_log_us   = 0;
-static uint32_t g_flip_perf_count         = 0;
-static uint64_t g_flip_perf_draw_total_us = 0;
-static uint64_t g_flip_perf_draw_max_us   = 0;
+static uint64_t g_fd_perf_last_log_us     = 0;
+static uint32_t g_fd_perf_call_count      = 0;
+static uint32_t g_fd_perf_buf_total       = 0;
+static uint64_t g_fd_perf_total_us        = 0;
+static uint64_t g_fd_perf_max_us          = 0;
 static uint64_t g_fd_perf_last_log_us     = 0;
 static uint32_t g_fd_perf_call_count      = 0;
 static uint32_t g_fd_perf_buf_total       = 0;
@@ -193,117 +175,6 @@ static int32_t hooked_register_buffers(
     }
 
     return ret;
-}
-
-/* ─── Hooked: sceVideoOutSubmitFlip ──────────────────────────────── */
-
-static int32_t hooked_submit_flip(
-    int32_t handle, int32_t bufferIndex,
-    uint32_t flipMode, int64_t flipArg)
-{
-    /* Track first flip for logging only (no popup) */
-    if (!g_overlay.first_flip_logged) {
-        g_overlay.first_flip_logged = true;
-        LOG_INFO("First flip: idx=%d has_cb=%d bufs=%d",
-            bufferIndex, g_draw_callback != NULL,
-            g_overlay.buffer_count);
-    }
-
-    /* Record flip timestamp and buffer index */
-    g_last_flip_us = sceKernelGetProcessTime();
-
-    /* Draw overlay BEFORE original submitFlip.
-     * There's a race with the GPU (it may still be rendering), but
-     * drawing before the flip is the only approach that produces visible
-     * results — drawing after submitFlip is invisible (buffer is handed
-     * off to the display subsystem). */
-    overlay_draw_cb_t cb = g_draw_callback;
-    uint64_t flip_draw_us = 0;
-    if (cb && g_overlay.width > 0 &&
-        bufferIndex >= 0 && bufferIndex < ABS_MAX_BUFFERS &&
-        g_overlay.buffers[bufferIndex])
-    {
-        uint64_t t0 = sceKernelGetProcessTime();  /* PERF */
-        uint32_t *fb = (uint32_t *)g_overlay.buffers[bufferIndex];
-        cb(fb, g_overlay.pitch, g_overlay.width, g_overlay.height);
-        flip_draw_us = sceKernelGetProcessTime() - t0;  /* PERF */
-    }
-
-    /* PERF: accumulate flip draw stats, log once per second */
-    {
-        g_flip_perf_count++;
-        g_flip_perf_draw_total_us += flip_draw_us;
-        if (flip_draw_us > g_flip_perf_draw_max_us) g_flip_perf_draw_max_us = flip_draw_us;
-
-        uint64_t now = sceKernelGetProcessTime();
-        if (now - g_flip_perf_last_log_us >= 1000000) {
-            printf("[CIME] FLIP: flips/s=%u  draw_avg=%luus  draw_max=%luus  buf=%d\n",
-                g_flip_perf_count,
-                (unsigned long)(g_flip_perf_count ? g_flip_perf_draw_total_us / g_flip_perf_count : 0),
-                (unsigned long)g_flip_perf_draw_max_us,
-                bufferIndex);
-            g_flip_perf_last_log_us   = now;
-            g_flip_perf_count         = 0;
-            g_flip_perf_draw_total_us = 0;
-            g_flip_perf_draw_max_us   = 0;
-        }
-    }
-
-    /* Track which buffer was just flipped — the poll loop can safely
-     * reinforce this buffer since the GPU has moved to the next one. */
-    g_last_flipped_idx = bufferIndex;
-
-    if (!g_orig_submit_flip) {
-        return -1;
-    }
-    return g_orig_submit_flip(handle, bufferIndex, flipMode, flipArg);
-}
-
-static int32_t hooked_gnm_normal_submit_flip(
-    uint32_t count, void *dcb_addrs[], uint32_t *dcb_sizes,
-    void *ccb_addrs[], uint32_t *ccb_sizes, uint32_t video_handle,
-    uint32_t buffer_index, uint32_t flip_mode, int64_t flip_arg)
-{
-    if (!g_overlay.first_flip_logged) {
-        g_overlay.first_flip_logged = true;
-        LOG_INFO("First standard GNM flip: idx=%u has_cb=%d bufs=%d",
-            buffer_index, g_draw_callback != NULL, g_overlay.buffer_count);
-    }
-    g_last_flip_us = sceKernelGetProcessTime();
-    overlay_draw_cb_t cb = g_draw_callback;
-    if (cb && g_overlay.width > 0 &&
-        buffer_index < ABS_MAX_BUFFERS && g_overlay.buffers[buffer_index]) {
-        uint32_t *fb = (uint32_t *)g_overlay.buffers[buffer_index];
-        cb(fb, g_overlay.pitch, g_overlay.width, g_overlay.height);
-    }
-    g_last_flipped_idx = (int32_t)buffer_index;
-    if (!g_orig_gnm_normal_flip) return -1;
-    return g_orig_gnm_normal_flip(count, dcb_addrs, dcb_sizes, ccb_addrs,
-        ccb_sizes, video_handle, buffer_index, flip_mode, flip_arg);
-}
-
-static int32_t hooked_gnm_submit_flip(
-    uint32_t workload, uint32_t count, void *const dcb_addrs[],
-    uint32_t *dcb_sizes, void *const ccb_addrs[],
-    uint32_t *ccb_sizes, uint32_t video_handle, uint32_t buffer_index,
-    uint32_t flip_mode, int64_t flip_arg)
-{
-    if (!g_overlay.first_flip_logged) {
-        g_overlay.first_flip_logged = true;
-        LOG_INFO("First GNM flip: idx=%u has_cb=%d bufs=%d",
-            buffer_index, g_draw_callback != NULL, g_overlay.buffer_count);
-    }
-    g_last_flip_us = sceKernelGetProcessTime();
-    overlay_draw_cb_t cb = g_draw_callback;
-    if (cb && g_overlay.width > 0 &&
-        buffer_index < ABS_MAX_BUFFERS && g_overlay.buffers[buffer_index]) {
-        uint32_t *fb = (uint32_t *)g_overlay.buffers[buffer_index];
-        cb(fb, g_overlay.pitch, g_overlay.width, g_overlay.height);
-    }
-    g_last_flipped_idx = (int32_t)buffer_index;
-    if (!g_orig_gnm_submit_flip) return -1;
-    return g_orig_gnm_submit_flip(workload, count, dcb_addrs, dcb_sizes,
-        ccb_addrs, ccb_sizes, video_handle, buffer_index, flip_mode, flip_arg);
 }
 
 /* ─── Tiled Pixel Write ──────────────────────────────────────────── */
@@ -730,231 +601,140 @@ void overlay_draw_text_2x(uint32_t *fb, uint32_t pitch,
 /* ─── Hook Installation ──────────────────────────────────────────── */
 
 int32_t overlay_init(void) {
-    if (g_overlay.initialized) {
-        LOG_WARN("Overlay already initialized");
-        return IME_OK;
-    }
+    if (g_overlay.initialized) return IME_OK;
 
-    LOG_INFO("Installing VideoOut overlay hooks...");
-
+    LOG_INFO("Installing front-buffer status renderer...");
     memset(&g_overlay, 0, sizeof(g_overlay));
+    g_last_observed_flip_num = UINT64_MAX;
+    g_last_drawn_flip_num = UINT64_MAX;
+    g_last_drawn_buffer = -1;
+    g_last_flip_us = 0;
+    g_force_redraw = true;
 
     void *addr_register = NULL;
-    void *addr_flip     = NULL;
-    void *addr_gnm_normal_flip = NULL;
-    void *addr_gnm_flip = NULL;
+    void *addr_get_flip_status = NULL;
 
-    /*
-     * Strategy 1: Load module directly (works if not yet loaded,
-     * or returns handle for already-loaded modules on some FW).
-     */
-    int mod_handle = sceKernelLoadStartModule(
+    int32_t video_handle = sceKernelLoadStartModule(
         "libSceVideoOut.sprx", 0, NULL, 0, NULL, NULL);
-
-    if (mod_handle >= 0) {
-        LOG_INFO("libSceVideoOut.sprx handle: 0x%08X (LoadStartModule)", mod_handle);
-        sceKernelDlsym(mod_handle, "sceVideoOutRegisterBuffers", &addr_register);
-        sceKernelDlsym(mod_handle, "sceVideoOutSubmitFlip", &addr_flip);
-    } else {
-        LOG_WARN("LoadStartModule returned 0x%08X", mod_handle);
+    if (video_handle >= 0) {
+        sceKernelDlsym(video_handle, "sceVideoOutRegisterBuffers", &addr_register);
+        sceKernelDlsym(video_handle, "sceVideoOutGetFlipStatus", &addr_get_flip_status);
     }
 
-    /*
-     * Resolve the game's already-loaded GNM module before loading another
-     * copy. PS4 Pro titles may present through the Neo-mode driver, so check
-     * it explicitly rather than detouring an unused standard-driver export.
-     */
-    /*
-     * Search both possible driver names. Do not stop at the first GNM module:
-     * PS4/Neo driver variants can coexist and expose different flip exports.
-     */
-    int32_t gnm_handle = find_module_handle("ForNeoMode");
-    if (gnm_handle >= 0) {
-        LOG_INFO("Resolving GNM exports from Neo module handle=%d", gnm_handle);
-        sceKernelDlsym(gnm_handle,
-            "sceGnmSubmitAndFlipCommandBuffers", &addr_gnm_normal_flip);
-        sceKernelDlsym(gnm_handle,
-            "sceGnmSubmitAndFlipCommandBuffersForWorkload", &addr_gnm_flip);
-    }
-
-    if (!addr_gnm_normal_flip || !addr_gnm_flip) {
-        int32_t standard_handle = find_module_handle("GnmDriver");
-        if (standard_handle >= 0 && standard_handle != gnm_handle) {
-            LOG_INFO("Resolving remaining GNM exports from driver handle=%d",
-                     standard_handle);
-            if (!addr_gnm_normal_flip)
-                sceKernelDlsym(standard_handle,
-                    "sceGnmSubmitAndFlipCommandBuffers", &addr_gnm_normal_flip);
-            if (!addr_gnm_flip)
-                sceKernelDlsym(standard_handle,
-                    "sceGnmSubmitAndFlipCommandBuffersForWorkload", &addr_gnm_flip);
-        }
-    }
-
-    if (!addr_gnm_normal_flip && !addr_gnm_flip) {
-        /* Last resort: load the standard driver only after loaded-module scans. */
-        gnm_handle = sceKernelLoadStartModule(
-            "libSceGnmDriver.sprx", 0, NULL, 0, NULL, NULL);
-        if (gnm_handle >= 0) {
-            LOG_WARN("Loaded fallback standard GNM module handle=%d", gnm_handle);
-            sceKernelDlsym(gnm_handle,
-                "sceGnmSubmitAndFlipCommandBuffers", &addr_gnm_normal_flip);
-            sceKernelDlsym(gnm_handle,
-                "sceGnmSubmitAndFlipCommandBuffersForWorkload", &addr_gnm_flip);
-        }
-    }
-
-    LOG_INFO("GNM exports: standard=%p workload=%p",
-             addr_gnm_normal_flip, addr_gnm_flip);
-
-    /*
-     * Strategy 2: If direct load failed, scan loaded modules to find
-     * libSceVideoOut by name and resolve from there.
-     */
-    if (!addr_register || !addr_flip) {
-        LOG_INFO("Trying module list scan...");
-        int32_t found_handle = find_module_handle("libSceVideoOut");
-        if (found_handle >= 0) {
+    if (!addr_register || !addr_get_flip_status) {
+        int32_t found = find_module_handle("libSceVideoOut");
+        if (found >= 0) {
             if (!addr_register)
-                sceKernelDlsym(found_handle, "sceVideoOutRegisterBuffers", &addr_register);
-            if (!addr_flip)
-                sceKernelDlsym(found_handle, "sceVideoOutSubmitFlip", &addr_flip);
+                sceKernelDlsym(found, "sceVideoOutRegisterBuffers", &addr_register);
+            if (!addr_get_flip_status)
+                sceKernelDlsym(found, "sceVideoOutGetFlipStatus", &addr_get_flip_status);
         }
     }
 
-    /*
-     * Strategy 3: Try with full filesystem path.
-     */
-    if (!addr_register || !addr_flip) {
-        LOG_INFO("Trying full path load...");
-        mod_handle = sceKernelLoadStartModule(
+    if (!addr_register || !addr_get_flip_status) {
+        video_handle = sceKernelLoadStartModule(
             "/system/common/lib/libSceVideoOut.sprx", 0, NULL, 0, NULL, NULL);
-        if (mod_handle >= 0) {
-            LOG_INFO("Full path handle: 0x%08X", mod_handle);
+        if (video_handle >= 0) {
             if (!addr_register)
-                sceKernelDlsym(mod_handle, "sceVideoOutRegisterBuffers", &addr_register);
-            if (!addr_flip)
-                sceKernelDlsym(mod_handle, "sceVideoOutSubmitFlip", &addr_flip);
-        } else {
-            LOG_WARN("Full path load returned 0x%08X", mod_handle);
+                sceKernelDlsym(video_handle, "sceVideoOutRegisterBuffers", &addr_register);
+            if (!addr_get_flip_status)
+                sceKernelDlsym(video_handle, "sceVideoOutGetFlipStatus", &addr_get_flip_status);
         }
     }
 
-    LOG_INFO("Resolved: RegisterBuffers=%p SubmitFlip=%p",
-        addr_register, addr_flip);
+    LOG_INFO("Resolved RegisterBuffers=%p GetFlipStatus=%p",
+        addr_register, addr_get_flip_status);
 
     if (addr_register) {
         Detour_Construct(&g_hook_register_buffers, DetourMode_x64);
         void *stub = Detour_DetourFunction(&g_hook_register_buffers,
             (uint64_t)addr_register, hooked_register_buffers);
-        g_orig_register_buffers = (sceVideoOutRegisterBuffers_t)stub;
-        if (stub)
-            LOG_INFO("Hooked sceVideoOutRegisterBuffers @ %p stub=%p",
-                     addr_register, stub);
-        else
-            LOG_ERROR("Detour failed for sceVideoOutRegisterBuffers @ %p",
-                      addr_register);
-    } else {
-        LOG_ERROR("Failed to resolve sceVideoOutRegisterBuffers");
+        if (stub) {
+            g_orig_register_buffers = (sceVideoOutRegisterBuffers_t)stub;
+            LOG_INFO("Hooked sceVideoOutRegisterBuffers @ %p", addr_register);
+        } else {
+            LOG_ERROR("Detour failed for sceVideoOutRegisterBuffers @ %p", addr_register);
+            Detour_Destroy(&g_hook_register_buffers);
+        }
     }
 
-    /*
-     * Prefer the workload GNM entry point. COTW can submit its active
-     * presentation through the workload API even when the standard GNM
-     * export is also present; choosing standard GNM first can hook an
-     * exported path that the game never calls. Fall back to standard GNM,
-     * then VideoOut.
-     */
-    if (addr_gnm_flip) {
-        Detour_Construct(&g_hook_gnm_submit_flip, DetourMode_x64);
-        void *stub = Detour_DetourFunction(&g_hook_gnm_submit_flip,
-            (uint64_t)addr_gnm_flip, hooked_gnm_submit_flip);
-        g_orig_gnm_submit_flip =
-            (sceGnmSubmitAndFlipCommandBuffersForWorkload_t)stub;
-        if (stub)
-            LOG_INFO("Hooked GNM workload flip @ %p stub=%p",
-                     addr_gnm_flip, stub);
-        else
-            LOG_ERROR("Detour failed for GNM workload flip @ %p",
-                      addr_gnm_flip);
-    } else if (addr_gnm_normal_flip) {
-        Detour_Construct(&g_hook_gnm_normal_flip, DetourMode_x64);
-        void *stub = Detour_DetourFunction(&g_hook_gnm_normal_flip,
-            (uint64_t)addr_gnm_normal_flip, hooked_gnm_normal_submit_flip);
-        g_orig_gnm_normal_flip =
-            (sceGnmSubmitAndFlipCommandBuffers_t)stub;
-        if (stub)
-            LOG_INFO("Hooked standard GNM flip @ %p stub=%p",
-                     addr_gnm_normal_flip, stub);
-        else
-            LOG_ERROR("Detour failed for standard GNM flip @ %p",
-                      addr_gnm_normal_flip);
-    } else if (addr_flip) {
-        Detour_Construct(&g_hook_submit_flip, DetourMode_x64);
-        void *stub = Detour_DetourFunction(&g_hook_submit_flip,
-            (uint64_t)addr_flip, hooked_submit_flip);
-        g_orig_submit_flip = (sceVideoOutSubmitFlip_t)stub;
-        if (stub)
-            LOG_INFO("Hooked sceVideoOutSubmitFlip fallback @ %p stub=%p",
-                     addr_flip, stub);
-        else
-            LOG_ERROR("Detour failed for sceVideoOutSubmitFlip @ %p", addr_flip);
-    } else {
-        LOG_ERROR("No supported flip function resolved");
-    }
+    if (addr_get_flip_status)
+        g_get_flip_status = (sceVideoOutGetFlipStatus_t)addr_get_flip_status;
 
-    /* A resolved export is not a successful hook; require both trampolines. */
-    g_overlay.hooks_installed = (g_orig_register_buffers != NULL) &&
-        (g_orig_submit_flip != NULL || g_orig_gnm_normal_flip != NULL ||
-         g_orig_gnm_submit_flip != NULL);
+    g_overlay.hooks_installed =
+        (g_orig_register_buffers != NULL) && (g_get_flip_status != NULL);
     g_overlay.initialized = true;
 
     if (g_overlay.hooks_installed)
-        LOG_INFO("Overlay hooks installed - waiting for RegisterBuffers call");
+        LOG_INFO("Front-buffer renderer ready; waiting for registered buffers");
     else
-        LOG_WARN("Overlay hooks INCOMPLETE - overlay will not render");
+        LOG_WARN("Front-buffer renderer incomplete - status or registration hook missing");
 
     return IME_OK;
 }
 
 void overlay_cleanup(void) {
-    if (!g_overlay.initialized) {
-        return;
-    }
-
-    LOG_INFO("Removing VideoOut overlay hooks...");
+    if (!g_overlay.initialized) return;
 
     g_draw_callback = NULL;
-
-    /* Restore each successfully installed detour, even after partial setup. */
     if (g_orig_register_buffers) {
         Detour_RestoreFunction(&g_hook_register_buffers);
         Detour_Destroy(&g_hook_register_buffers);
     }
-    if (g_orig_submit_flip) {
-        Detour_RestoreFunction(&g_hook_submit_flip);
-        Detour_Destroy(&g_hook_submit_flip);
-    }
-    if (g_orig_gnm_normal_flip) {
-        Detour_RestoreFunction(&g_hook_gnm_normal_flip);
-        Detour_Destroy(&g_hook_gnm_normal_flip);
-    }
-    if (g_orig_gnm_submit_flip) {
-        Detour_RestoreFunction(&g_hook_gnm_submit_flip);
-        Detour_Destroy(&g_hook_gnm_submit_flip);
-    }
 
-    memset(&g_overlay, 0, sizeof(g_overlay));
     g_orig_register_buffers = NULL;
-    g_orig_submit_flip      = NULL;
-    g_orig_gnm_normal_flip  = NULL;
-    g_orig_gnm_submit_flip  = NULL;
+    g_get_flip_status = NULL;
+    memset(&g_overlay, 0, sizeof(g_overlay));
+    g_last_observed_flip_num = UINT64_MAX;
+    g_last_drawn_flip_num = UINT64_MAX;
+    g_last_drawn_buffer = -1;
+    g_last_flip_us = 0;
+    g_force_redraw = false;
 
     LOG_INFO("Overlay hooks removed");
 }
 
 void overlay_set_draw_callback(overlay_draw_cb_t cb) {
     g_draw_callback = cb;
+    g_force_redraw = true;
+}
+
+void overlay_request_redraw(void) {
+    g_force_redraw = true;
+}
+
+void overlay_poll_draw(void) {
+    if (!g_overlay.hooks_installed || g_overlay.buffer_count == 0 ||
+        !g_draw_callback || !g_get_flip_status) return;
+
+    OrbisVideoOutFlipStatus status;
+    memset(&status, 0, sizeof(status));
+    int32_t rc = g_get_flip_status(g_overlay.video_handle, &status);
+    if (rc < 0) return;
+
+    int32_t idx = status.currentBuffer;
+    if (idx < 0 || idx >= ABS_MAX_BUFFERS || !g_overlay.buffers[idx]) return;
+
+    uint64_t now = sceKernelGetProcessTime();
+    if (status.num != g_last_observed_flip_num) {
+        g_last_observed_flip_num = status.num;
+        g_last_flip_us = now;
+    }
+
+    /* Only touch the active front buffer after the flip queues have drained.
+     * This avoids writing into the next back buffer while the GPU is drawing. */
+    if (status.numGpuFlipPending != 0 || status.numFlipPending != 0) return;
+
+    if (!g_force_redraw && status.num == g_last_drawn_flip_num &&
+        idx == g_last_drawn_buffer) return;
+
+    g_draw_callback((uint32_t *)g_overlay.buffers[idx],
+                    g_overlay.pitch, g_overlay.width, g_overlay.height);
+    __asm__ volatile("sfence" ::: "memory");
+
+    g_last_drawn_flip_num = status.num;
+    g_last_drawn_buffer = idx;
+    g_force_redraw = false;
 }
 
 bool overlay_is_active(void) {
