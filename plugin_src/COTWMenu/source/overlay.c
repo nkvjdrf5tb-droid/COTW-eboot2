@@ -694,6 +694,9 @@ void overlay_cleanup(void) {
 void overlay_set_draw_callback(overlay_draw_cb_t cb) {
     g_draw_callback = cb;
 }
+void overlay_request_redraw(void) {
+    g_force_redraw = true;
+}
 
 void overlay_poll_draw(void) {
     if (!g_overlay.hooks_installed || g_overlay.buffer_count == 0 ||
