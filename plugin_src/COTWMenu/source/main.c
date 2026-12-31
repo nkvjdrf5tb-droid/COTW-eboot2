@@ -55,7 +55,6 @@ static char g_menuStatus[192] = "READY  /  SELECT AN OPTION";
 static void set_menu_status(const char *message) {
     if (!message) message = "";
     snprintf(g_menuStatus, sizeof(g_menuStatus), "%s", message);
-    overlay_request_redraw();
 }
 static uint32_t g_previousButtons = 0;
 static void draw_menu_overlay(uint32_t *fb, uint32_t pitch, uint32_t width, uint32_t height);
@@ -352,7 +351,6 @@ static void process_pad_buttons(uint32_t buttons) {
             if (!overlay_is_active())
                 set_menu_status("OVERLAY NOT ACTIVE - CHECK VIDEO HOOKS");
         } else {
-            overlay_request_redraw();
         }
     } else if (g_menuOpen) {
         if ((buttons & SCE_PAD_BUTTON_UP) && !(g_previousButtons & SCE_PAD_BUTTON_UP)) {
