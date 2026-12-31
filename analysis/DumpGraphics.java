@@ -31,7 +31,8 @@ public class DumpGraphics extends ghidra.app.script.GhidraScript {
             for (String library : external.getExternalLibraryNames()) {
                 if (library == null ||
                     (!library.toLowerCase().contains("videoout") &&
-                     !library.toLowerCase().contains("gnm") &&\n                     !library.toLowerCase().contains("gpuaddress"))) continue;
+                     !library.toLowerCase().contains("gnm") &&
+                     !library.toLowerCase().contains("gpuaddress"))) continue;
                 out.write("\n===== GRAPHICS IMPORT LIBRARY: " + library + " =====\n");
                 ExternalLocationIterator locations = external.getExternalLocations(library);
                 while (locations.hasNext() && !monitor.isCancelled()) {
@@ -40,7 +41,9 @@ public class DumpGraphics extends ghidra.app.script.GhidraScript {
                     if (label == null) continue;
                     String lower = label.toLowerCase();
                     if (!(lower.contains("flip") || lower.contains("registerbuffer") ||
-                          lower.contains("bufferattribute") || lower.contains("submit") ||\n                          lower.contains("tile") || lower.contains("surface") ||\n                          lower.contains("address"))) continue;
+                          lower.contains("bufferattribute") || lower.contains("submit") ||
+                          lower.contains("tile") || lower.contains("surface") ||
+                          lower.contains("address"))) continue;
                     Address externalAddress = location.getExternalSpaceAddress();
                     out.write("\nIMPORT " + library + "!" + label +
                               " external=" + externalAddress + "\n");
