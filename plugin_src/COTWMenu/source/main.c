@@ -175,7 +175,6 @@ static void show_stats(void) {
 }
 
 static void show_menu(void) {
-    overlay_request_redraw();
 }
 
 static void draw_menu_overlay(uint32_t *fb, uint32_t pitch, uint32_t width, uint32_t height) {
@@ -350,7 +349,6 @@ static void process_pad_buttons(uint32_t buttons) {
             show_menu();
             if (!overlay_is_active())
                 set_menu_status("OVERLAY NOT ACTIVE - CHECK VIDEO HOOKS");
-        } else {
         }
     } else if (g_menuOpen) {
         if ((buttons & SCE_PAD_BUTTON_UP) && !(g_previousButtons & SCE_PAD_BUTTON_UP)) {
@@ -366,7 +364,6 @@ static void process_pad_buttons(uint32_t buttons) {
             if (g_menuOpen) show_menu();
         } else if ((buttons & SCE_PAD_BUTTON_CIRCLE) && !(g_previousButtons & SCE_PAD_BUTTON_CIRCLE)) {
             g_menuOpen = false;
-            overlay_request_redraw();
         }
     }
 
