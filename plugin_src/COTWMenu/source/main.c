@@ -351,6 +351,8 @@ static void process_pad_buttons(uint32_t buttons) {
             show_menu();
             if (!overlay_is_active())
                 set_menu_status("OVERLAY NOT ACTIVE - CHECK VIDEO HOOKS");
+        } else {
+            overlay_request_redraw();
         }
     } else if (g_menuOpen) {
         if ((buttons & SCE_PAD_BUTTON_UP) && !(g_previousButtons & SCE_PAD_BUTTON_UP)) {
@@ -366,12 +368,11 @@ static void process_pad_buttons(uint32_t buttons) {
             if (g_menuOpen) show_menu();
         } else if ((buttons & SCE_PAD_BUTTON_CIRCLE) && !(g_previousButtons & SCE_PAD_BUTTON_CIRCLE)) {
             g_menuOpen = false;
-
+            overlay_request_redraw();
         }
     }
 
     g_previousButtons = buttons;
-    overlay_request_redraw();
 }
 
 int32_t scePadRead_hook(int32_t handle, ScePadData *data, int32_t num) {
