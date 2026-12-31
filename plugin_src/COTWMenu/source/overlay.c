@@ -309,10 +309,12 @@ static inline uint32_t overlay_read_pixel(const uint32_t *fb, int x, int y)
         uint32_t pipeBit2 = ((ux >> 5) ^ (uy >> 5)) & 1;
         uint32_t pipe = pipeBit0 | (pipeBit1 << 1) | (pipeBit2 << 2);
 
-        uint32_t bankBit0 = ((ux >> 6) ^ (uy >> 6)) & 1;
-        uint32_t bankBit1 = ((ux >> 7) ^ (uy >> 5) ^ (uy >> 6)) & 1;
-        uint32_t bankBit2 = ((ux >> 8) ^ (uy >> 4)) & 1;
-        uint32_t bankBit3 = ((ux >> 9) ^ (uy >> 3)) & 1;
+        uint32_t tx = ux >> 6;
+        uint32_t ty = uy >> 3;
+        uint32_t bankBit0 = ((tx >> 0) ^ (ty >> 3)) & 1;
+        uint32_t bankBit1 = ((tx >> 1) ^ (ty >> 2) ^ (ty >> 3)) & 1;
+        uint32_t bankBit2 = ((tx >> 2) ^ (ty >> 1)) & 1;
+        uint32_t bankBit3 = ((tx >> 3) ^ (ty >> 0)) & 1;
         uint32_t bank = bankBit0
                       | (bankBit1 << 1)
                       | (bankBit2 << 2)
