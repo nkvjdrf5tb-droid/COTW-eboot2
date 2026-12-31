@@ -740,7 +740,7 @@ void overlay_poll_draw(void) {
     __asm__ volatile("sfence" ::: "memory");
     if (!g_overlay.first_draw_logged) {
         g_overlay.first_draw_logged = true;
-        LOG_INFO("First front-buffer draw: idx=%d %ux%u pitch=%u tmode=%d",
+        LOG_INFO("First front-buffer callback: idx=%d %ux%u pitch=%u tmode=%d",
             idx, g_overlay.width, g_overlay.height,
             g_overlay.pitch, g_overlay.tiling_mode);
     }
