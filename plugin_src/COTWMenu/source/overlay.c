@@ -74,11 +74,6 @@ static uint32_t g_fd_perf_call_count      = 0;
 static uint32_t g_fd_perf_buf_total       = 0;
 static uint64_t g_fd_perf_total_us        = 0;
 static uint64_t g_fd_perf_max_us          = 0;
-static uint64_t g_fd_perf_last_log_us     = 0;
-static uint32_t g_fd_perf_call_count      = 0;
-static uint32_t g_fd_perf_buf_total       = 0;
-static uint64_t g_fd_perf_total_us        = 0;
-static uint64_t g_fd_perf_max_us          = 0;
 
 /* When true, overlay_draw_rect_alpha behaves as opaque (alpha=255).
  * Set during force_draw to prevent alpha compounding on re-draws. */
