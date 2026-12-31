@@ -30,7 +30,7 @@ public class DumpGraphics extends ghidra.app.script.GhidraScript {
         File eboot=new File(getScriptArgs()[0]); File outFile=new File(getScriptArgs()[1]);
         RandomAccessFile f=new RandomAccessFile(eboot,"r");
         long phoff; int phentsize,phnum;
-        f.seek(32); phoff=u64(f); f.seek(54); phentsize=(int)u32(f); phnum=(int)u32(f);
+        f.seek(32); phoff=u64(f); f.seek(54); phentsize=Integer.reverseBytes(f.readUnsignedShort())>>>16; phnum=Integer.reverseBytes(f.readUnsignedShort())>>>16;
         long dynOff=-1,dynSize=0,dlOff=-1,dlSize=0,relroOff=-1,relroVa=0,relroSize=0;
         for(int i=0;i<phnum;i++){
             f.seek(phoff+(long)i*phentsize);
