@@ -381,15 +381,22 @@ static inline uint32_t tile_span_offset(uint32_t ux, uint32_t uy,
     uint32_t pipeBit2 = ((ux >> 5) ^ (uy >> 5)) & 1;
     uint32_t pipe = pipeBit0 | (pipeBit1 << 1) | (pipeBit2 << 2);
 
-    uint32_t bankBit0 = ((ux >> 6) ^ (uy >> 6)) & 1;
-    uint32_t bankBit1 = ((ux >> 7) ^ (uy >> 5) ^ (uy >> 6)) & 1;
-    uint32_t bankBit2 = ((ux >> 8) ^ (uy >> 4)) & 1;
-    uint32_t bankBit3 = ((ux >> 9) ^ (uy >> 3)) & 1;
+    /* Bank hash uses tile coordinates:
+     * tx = x / (8 * bankWidth * numPipes) = x >> 6
+     * ty = y / (8 * bankHeight)           = y >> 3
+     * These are the 16-bank P8_32x32_16x16 equations. */
+    uint32_t tx = ux >> 6;
+    uint32_t ty = uy >> 3;
+    uint32_t bankBit0 = ((tx >> 0) ^ (ty >> 3)) & 1;
+    uint32_t bankBit1 = ((tx >> 1) ^ (ty >> 2) ^ (ty >> 3)) & 1;
+    uint32_t bankBit2 = ((tx >> 2) ^ (ty >> 1)) & 1;
+    uint32_t bankBit3 = ((tx >> 3) ^ (ty >> 0)) & 1;
     uint32_t bank = bankBit0 | (bankBit1 << 1) | (bankBit2 << 2) | (bankBit3 << 3);
 
     uint32_t mtIdx = mtY * mtRow + (ux >> 7);
 
-    return (mtIdx << 13) | (bank << 9) | (pipe << 6) | pix_y;
+    /* 128x64 macro tile = 32768 bytes (8 pipes x 16 banks). */
+    return (mtIdx << 15) | (bank << 9) | (pipe << 6) | pix_y;
 }
 
 /* ─── Drawing Primitives ─────────────────────────────────────────── */
