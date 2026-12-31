@@ -140,36 +140,34 @@ static bool g_force_opaque = false;
  * Returns the handle (>= 0) or -1 if not found.
  */
 static int32_t find_module_handle(const char *name_substr) {
-    OrbisKernelModule handles[128];
+    /* The title can load hundreds of PRX modules. The API takes an entry
+     * count, not a byte count, and returns ENOMEM when the array is too small. */
+    OrbisKernelModule handles[512];
     size_t available = 0;
-
-    int32_t rc = sceKernelGetModuleList(handles, sizeof(handles), &available);
+    const size_t capacity = sizeof(handles) / sizeof(handles[0]);
+    int32_t rc = sceKernelGetModuleList(handles, capacity, &available);
     if (rc != 0) {
-        LOG_WARN("sceKernelGetModuleList failed: 0x%08X", rc);
+        LOG_WARN("sceKernelGetModuleList(%zu entries) failed: 0x%08X",
+                 capacity, rc);
         return -1;
     }
-
-    size_t count = available / sizeof(OrbisKernelModule);
-    if (count > 128) count = 128;
-
-    LOG_DEBUG("Scanning %zu loaded modules for '%s'", count, name_substr);
-
+    size_t count = available;
+    if (count > capacity) count = capacity;
+    LOG_INFO("Loaded module scan: %zu entries, looking for '%s'",
+             count, name_substr);
     for (size_t i = 0; i < count; i++) {
         OrbisKernelModuleInfo info;
         memset(&info, 0, sizeof(info));
         info.size = sizeof(info);
-
         rc = sceKernelGetModuleInfo(handles[i], &info);
         if (rc != 0) continue;
-
-        /* Check if the module name contains our substring */
         if (strstr(info.name, name_substr)) {
             LOG_INFO("Found module '%s' handle=%u", info.name, handles[i]);
             return (int32_t)handles[i];
         }
     }
-
-    LOG_WARN("Module '%s' not found among %zu loaded modules", name_substr, count);
+    LOG_WARN("Module '%s' not found among %zu loaded modules",
+             name_substr, count);
     return -1;
 }
 
@@ -673,26 +671,44 @@ int32_t overlay_init(void) {
     void *addr_register = NULL, *addr_flip = NULL;
     void *addr_gnm_normal_flip = NULL, *addr_gnm_flip = NULL;
 
-    /* Resolve the game's already-loaded GNM module first, including PS4 Pro NeoMode. */
-    int32_t gh = find_module_handle("ForNeoMode");
-    if (gh < 0) gh = find_module_handle("GnmDriver");
-    if (gh >= 0) {
-        LOG_INFO("Using loaded game GNM module handle=%d", gh);
-        sceKernelDlsym(gh, "sceGnmSubmitAndFlipCommandBuffers", &addr_gnm_normal_flip);
-        sceKernelDlsym(gh, "sceGnmSubmitAndFlipCommandBuffersForWorkload", &addr_gnm_flip);
-    } else {
-        gh = sceKernelLoadStartModule("libSceGnmDriver.sprx", 0, NULL, 0, NULL, NULL);
-        if (gh >= 0) {
-            LOG_WARN("Loaded fallback GNM module handle=%d", gh);
-            sceKernelDlsym(gh, "sceGnmSubmitAndFlipCommandBuffers", &addr_gnm_normal_flip);
-            sceKernelDlsym(gh, "sceGnmSubmitAndFlipCommandBuffersForWorkload", &addr_gnm_flip);
+    /*
+     * Resolve exports from loaded Neo and standard GNM modules. Both may
+     * coexist; keep whichever export is found instead of stopping at the
+     * first module whose name happens to match.
+     */
+    int32_t neo_handle = find_module_handle("ForNeoMode");
+    if (neo_handle >= 0) {
+        LOG_INFO("Checking Neo GNM module handle=%d", neo_handle);
+        sceKernelDlsym(neo_handle, "sceGnmSubmitAndFlipCommandBuffers",
+                       &addr_gnm_normal_flip);
+        sceKernelDlsym(neo_handle,
+                       "sceGnmSubmitAndFlipCommandBuffersForWorkload",
+                       &addr_gnm_flip);
+    }
+
+    if (!addr_gnm_normal_flip || !addr_gnm_flip) {
+        int32_t standard_handle = find_module_handle("GnmDriver");
+        if (standard_handle >= 0 && standard_handle != neo_handle) {
+            LOG_INFO("Checking standard GNM module handle=%d", standard_handle);
+            if (!addr_gnm_normal_flip)
+                sceKernelDlsym(standard_handle,
+                    "sceGnmSubmitAndFlipCommandBuffers", &addr_gnm_normal_flip);
+            if (!addr_gnm_flip)
+                sceKernelDlsym(standard_handle,
+                    "sceGnmSubmitAndFlipCommandBuffersForWorkload", &addr_gnm_flip);
         }
-        if (!addr_gnm_normal_flip || !addr_gnm_flip) {
-            int32_t found = find_module_handle("GnmDriver");
-            if (found >= 0) {
-                if (!addr_gnm_normal_flip) sceKernelDlsym(found, "sceGnmSubmitAndFlipCommandBuffers", &addr_gnm_normal_flip);
-                if (!addr_gnm_flip) sceKernelDlsym(found, "sceGnmSubmitAndFlipCommandBuffersForWorkload", &addr_gnm_flip);
-            }
+    }
+
+    if (!addr_gnm_normal_flip && !addr_gnm_flip) {
+        int32_t loaded = sceKernelLoadStartModule(
+            "libSceGnmDriver.sprx", 0, NULL, 0, NULL, NULL);
+        if (loaded >= 0) {
+            LOG_WARN("Loaded fallback GNM module handle=%d", loaded);
+            sceKernelDlsym(loaded, "sceGnmSubmitAndFlipCommandBuffers",
+                           &addr_gnm_normal_flip);
+            sceKernelDlsym(loaded,
+                           "sceGnmSubmitAndFlipCommandBuffersForWorkload",
+                           &addr_gnm_flip);
         }
     }
 
