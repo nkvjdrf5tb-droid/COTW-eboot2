@@ -62,6 +62,7 @@ static overlay_draw_cb_t g_draw_callback = NULL;
 
 /* VideoOut status identifies the buffer actually being scanned out. */
 static uint64_t g_last_flip_us = 0;
+static uint64_t g_status_log_us = 0;
 static int32_t g_last_flipped_idx = -1;
 static uint64_t g_last_observed_flip_num = UINT64_MAX;
 static uint64_t g_last_drawn_flip_num = UINT64_MAX;
@@ -605,6 +606,7 @@ int32_t overlay_init(void) {
     g_last_drawn_flip_num = UINT64_MAX;
     g_last_drawn_buffer = -1;
     g_last_flip_us = 0;
+    g_status_log_us = 0;
     g_force_redraw = true;
 
     void *addr_register = NULL;
@@ -685,6 +687,7 @@ void overlay_cleanup(void) {
     g_last_drawn_flip_num = UINT64_MAX;
     g_last_drawn_buffer = -1;
     g_last_flip_us = 0;
+    g_status_log_us = 0;
     g_last_flipped_idx = -1;
     g_force_redraw = false;
 
@@ -707,13 +710,26 @@ void overlay_poll_draw(void) {
     OrbisVideoOutFlipStatus status;
     memset(&status, 0, sizeof(status));
     int32_t rc = g_get_flip_status(g_overlay.video_handle, &status);
-    if (rc < 0) return;
+    uint64_t now = sceKernelGetProcessTime();
+    if (rc < 0) {
+        if (!g_overlay.first_flip_logged) {
+            g_overlay.first_flip_logged = true;
+            LOG_WARN("GetFlipStatus failed: rc=0x%08X handle=%d", rc, g_overlay.video_handle);
+        }
+        return;
+    }
+
+    if (now - g_status_log_us >= 1000000) {
+        LOG_INFO("FlipStatus: num=%llu current=%d gpuPending=%d flipPending=%d buffers=%d",
+            (unsigned long long)status.num, status.currentBuffer,
+            status.numGpuFlipPending, status.numFlipPending, g_overlay.buffer_count);
+        g_status_log_us = now;
+    }
 
     int32_t idx = status.currentBuffer;
     if (idx < 0 || idx >= ABS_MAX_BUFFERS || !g_overlay.buffers[idx]) return;
 
     g_last_flipped_idx = idx;
-    uint64_t now = sceKernelGetProcessTime();
     if (status.num != g_last_observed_flip_num) {
         g_last_observed_flip_num = status.num;
         g_last_flip_us = now;
@@ -729,6 +745,12 @@ void overlay_poll_draw(void) {
     g_draw_callback((uint32_t *)g_overlay.buffers[idx],
                     g_overlay.pitch, g_overlay.width, g_overlay.height);
     __asm__ volatile("sfence" ::: "memory");
+    if (!g_overlay.first_draw_logged) {
+        g_overlay.first_draw_logged = true;
+        LOG_INFO("First front-buffer draw: idx=%d %ux%u pitch=%u tmode=%d",
+            idx, g_overlay.width, g_overlay.height,
+            g_overlay.pitch, g_overlay.tiling_mode);
+    }
 
     g_last_drawn_flip_num = status.num;
     g_last_drawn_buffer = idx;
