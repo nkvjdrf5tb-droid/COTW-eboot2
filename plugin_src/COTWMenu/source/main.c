@@ -55,6 +55,7 @@ static char g_menuStatus[192] = "READY  /  SELECT AN OPTION";
 static void set_menu_status(const char *message) {
     if (!message) message = "";
     snprintf(g_menuStatus, sizeof(g_menuStatus), "%s", message);
+    overlay_request_redraw();
 }
 static uint32_t g_previousButtons = 0;
 static void draw_menu_overlay(uint32_t *fb, uint32_t pitch, uint32_t width, uint32_t height);
@@ -175,7 +176,7 @@ static void show_stats(void) {
 }
 
 static void show_menu(void) {
-    /* Rendered continuously by the full-screen framebuffer callback. */
+    overlay_request_redraw();
 }
 
 static void draw_menu_overlay(uint32_t *fb, uint32_t pitch, uint32_t width, uint32_t height) {
@@ -377,6 +378,7 @@ int32_t scePadRead_hook(int32_t handle, ScePadData *data, int32_t num) {
     if (ret > 0 && data) {
         for (int i = 0; i < ret; i++) process_pad_buttons(data[i].buttons);
     }
+    overlay_poll_draw();
     return ret;
 }
 
@@ -384,6 +386,7 @@ int32_t scePadReadState_hook(int32_t handle, ScePadData *data) {
     int32_t ret = scePadReadStateExt(handle, data);
     if (ret != 0 || !data) return ret;
     process_pad_buttons(data->buttons);
+    overlay_poll_draw();
     return ret;
 }
 
