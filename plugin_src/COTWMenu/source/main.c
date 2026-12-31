@@ -177,8 +177,15 @@ static void show_stats(void) {
 static void show_menu(void) {
 }
 
+static bool g_firstMenuDrawLogged = false;
+
 static void draw_menu_overlay(uint32_t *fb, uint32_t pitch, uint32_t width, uint32_t height) {
     if (!g_menuOpen || !fb || width < 800 || height < 600) return;
+    if (!g_firstMenuDrawLogged) {
+        final_printf("[COTWMenu] First menu frame draw: %ux%u pitch=%u\\n",
+            width, height, pitch);
+        g_firstMenuDrawLogged = true;
+    }
     const int panelW = (int)width - 120, panelH = (int)height - 80;
     const int x = 60, y = 40;
     const uint32_t panel = OVERLAY_COLOR(13, 22, 28), border = OVERLAY_COLOR(178, 126, 55);
