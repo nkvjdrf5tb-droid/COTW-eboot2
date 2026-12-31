@@ -111,14 +111,16 @@ static int32_t find_module_handle(const char *name_substr) {
     OrbisKernelModule handles[128];
     size_t available = 0;
 
-    int32_t rc = sceKernelGetModuleList(handles, sizeof(handles), &available);
+    const size_t capacity = sizeof(handles) / sizeof(handles[0]);
+    int32_t rc = sceKernelGetModuleList(handles, capacity, &available);
     if (rc != 0) {
         LOG_WARN("sceKernelGetModuleList failed: 0x%08X", rc);
         return -1;
     }
 
-    size_t count = available / sizeof(OrbisKernelModule);
-    if (count > 128) count = 128;
+    /* sceKernelGetModuleList takes an entry count and returns an entry count. */
+    size_t count = available;
+    if (count > capacity) count = capacity;
 
     LOG_DEBUG("Scanning %zu loaded modules for '%s'", count, name_substr);
 
@@ -752,19 +754,32 @@ int32_t overlay_init(void) {
         LOG_WARN("LoadStartModule returned 0x%08X", mod_handle);
     }
 
-    int gnm_handle = sceKernelLoadStartModule(
-        "libSceGnmDriver.sprx", 0, NULL, 0, NULL, NULL);
+    /*
+     * Resolve the game's already-loaded GNM module before loading another
+     * copy. PS4 Pro titles may present through the Neo-mode driver, so check
+     * it explicitly rather than detouring an unused standard-driver export.
+     */
+    int32_t gnm_handle = find_module_handle("ForNeoMode");
+    if (gnm_handle < 0)
+        gnm_handle = find_module_handle("GnmDriver");
+
     if (gnm_handle >= 0) {
+        LOG_INFO("Resolving GNM exports from loaded game module handle=%d", gnm_handle);
         sceKernelDlsym(gnm_handle,
             "sceGnmSubmitAndFlipCommandBuffers", &addr_gnm_normal_flip);
         sceKernelDlsym(gnm_handle,
             "sceGnmSubmitAndFlipCommandBuffersForWorkload", &addr_gnm_flip);
-    }
-    if (!addr_gnm_flip) {
-        int32_t found_gnm = find_module_handle("GnmDriver");
-        if (found_gnm >= 0)
-            sceKernelDlsym(found_gnm,
+    } else {
+        /* Only load the standard driver if no game GNM module was found. */
+        gnm_handle = sceKernelLoadStartModule(
+            "libSceGnmDriver.sprx", 0, NULL, 0, NULL, NULL);
+        if (gnm_handle >= 0) {
+            LOG_WARN("Loaded fallback standard GNM module handle=%d", gnm_handle);
+            sceKernelDlsym(gnm_handle,
+                "sceGnmSubmitAndFlipCommandBuffers", &addr_gnm_normal_flip);
+            sceKernelDlsym(gnm_handle,
                 "sceGnmSubmitAndFlipCommandBuffersForWorkload", &addr_gnm_flip);
+        }
     }
 
     /*
@@ -846,7 +861,8 @@ int32_t overlay_init(void) {
         LOG_ERROR("No supported flip function resolved");
     }
 
-    g_overlay.hooks_installed = (addr_register != NULL) &&
+    /* A resolved export is not a successful hook; require both trampolines. */
+    g_overlay.hooks_installed = (g_orig_register_buffers != NULL) &&
         (g_orig_submit_flip != NULL || g_orig_gnm_normal_flip != NULL ||
          g_orig_gnm_submit_flip != NULL);
     g_overlay.initialized = true;
@@ -868,23 +884,22 @@ void overlay_cleanup(void) {
 
     g_draw_callback = NULL;
 
-    if (g_overlay.hooks_installed) {
-        if (g_orig_register_buffers) {
-            Detour_RestoreFunction(&g_hook_register_buffers);
-            Detour_Destroy(&g_hook_register_buffers);
-        }
-        if (g_orig_submit_flip) {
-            Detour_RestoreFunction(&g_hook_submit_flip);
-            Detour_Destroy(&g_hook_submit_flip);
-        }
-        if (g_orig_gnm_normal_flip) {
-            Detour_RestoreFunction(&g_hook_gnm_normal_flip);
-            Detour_Destroy(&g_hook_gnm_normal_flip);
-        }
-        if (g_orig_gnm_submit_flip) {
-            Detour_RestoreFunction(&g_hook_gnm_submit_flip);
-            Detour_Destroy(&g_hook_gnm_submit_flip);
-        }
+    /* Restore each successfully installed detour, even after partial setup. */
+    if (g_orig_register_buffers) {
+        Detour_RestoreFunction(&g_hook_register_buffers);
+        Detour_Destroy(&g_hook_register_buffers);
+    }
+    if (g_orig_submit_flip) {
+        Detour_RestoreFunction(&g_hook_submit_flip);
+        Detour_Destroy(&g_hook_submit_flip);
+    }
+    if (g_orig_gnm_normal_flip) {
+        Detour_RestoreFunction(&g_hook_gnm_normal_flip);
+        Detour_Destroy(&g_hook_gnm_normal_flip);
+    }
+    if (g_orig_gnm_submit_flip) {
+        Detour_RestoreFunction(&g_hook_gnm_submit_flip);
+        Detour_Destroy(&g_hook_gnm_submit_flip);
     }
 
     memset(&g_overlay, 0, sizeof(g_overlay));
