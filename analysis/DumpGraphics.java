@@ -17,23 +17,28 @@ public class DumpGraphics extends ghidra.app.script.GhidraScript {
         ExternalManager external = currentProgram.getExternalManager();
         ReferenceManager refs = currentProgram.getReferenceManager();
         int matches = 0;
+        int libraries = 0;
         try (FileWriter out = new FileWriter(getScriptArgs()[0])) {
-            for (String library : external.getExternalLibraryNames()) {
-                if (library == null ||
-                    (!library.toLowerCase().contains("videoout") &&
-                     !library.toLowerCase().contains("gnm"))) continue;
-                out.write("\n===== GRAPHICS IMPORT LIBRARY: " + library + " =====\n");
+            String[] names = external.getExternalLibraryNames();
+            out.write("PROGRAM=" + currentProgram.getName() + "\n");
+            out.write("LANGUAGE=" + currentProgram.getLanguageID() + "\n");
+            out.write("EXTERNAL_LIBRARY_COUNT=" + names.length + "\n");
+            for (String library : names) {
+                if (library == null) continue;
+                libraries++;
+                out.write("\n===== EXTERNAL LIBRARY: " + library + " =====\n");
                 ExternalLocationIterator locations = external.getExternalLocations(library);
                 while (locations.hasNext() && !monitor.isCancelled()) {
                     ExternalLocation location = locations.next();
                     String label = location.getLabel();
                     if (label == null) continue;
                     String lower = label.toLowerCase();
-                    if (!(lower.contains("flip") || lower.contains("registerbuffer") ||
-                          lower.contains("getflipstatus"))) continue;
+                    if (!(lower.contains("flip") || lower.contains("videoout") ||
+                          lower.contains("gnm") || lower.contains("registerbuffer") ||
+                          lower.contains("submit") || lower.contains("buffer"))) continue;
                     matches++;
                     Address externalAddress = location.getExternalSpaceAddress();
-                    out.write("\nIMPORT " + library + "!" + label +
+                    out.write("IMPORT " + library + "!" + label +
                               " external=" + externalAddress + "\n");
                     if (externalAddress == null) continue;
                     ReferenceIterator importRefs = refs.getReferencesTo(externalAddress);
@@ -42,10 +47,11 @@ public class DumpGraphics extends ghidra.app.script.GhidraScript {
                         out.write("  XREF " + ref.getFromAddress() +
                                   " type=" + ref.getReferenceType() + "\n");
                     }
-                    out.flush();
                 }
+                out.flush();
             }
-            out.write("\nTOTAL_MATCHING_GRAPHICS_IMPORTS=" + matches + "\n");
+            out.write("\nTOTAL_EXTERNAL_LIBRARIES=" + libraries + "\n");
+            out.write("TOTAL_MATCHING_GRAPHICS_IMPORTS=" + matches + "\n");
         }
     }
 }
