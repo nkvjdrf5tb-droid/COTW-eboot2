@@ -35,7 +35,7 @@ jobs:
       - name: Analyze graphics imports and decompile callers
         run: |
           mkdir -p "$RUNNER_TEMP/ghidra-project"
-          "$GHIDRA_HOME/support/analyzeHeadless" "$RUNNER_TEMP/ghidra-project" COTWGraphics -import "$RUNNER_TEMP/eboot.bin" -analysisTimeoutPerFile 1200 -scriptPath analysis -postScript DumpGraphics.java "$RUNNER_TEMP/cotw-graphics.txt"
+          "$GHIDRA_HOME/support/analyzeHeadless" "$RUNNER_TEMP/ghidra-project" COTWGraphics -import "$RUNNER_TEMP/eboot.bin" -noanalysis -scriptPath analysis -postScript DumpGraphics.java "$RUNNER_TEMP/cotw-graphics.txt"
           test -s "$RUNNER_TEMP/cotw-graphics.txt"
       - name: Upload graphics analysis report
         uses: actions/upload-artifact@v4
