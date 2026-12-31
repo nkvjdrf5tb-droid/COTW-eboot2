@@ -93,6 +93,7 @@ static uint64_t g_last_recorded_flip_us = 0;
 static uint32_t g_last_recorded_flip_idx = UINT32_MAX;
 static int64_t g_last_recorded_flip_arg = INT64_MIN;
 static bool g_force_redraw = true;
+static bool g_first_deferred_draw_logged = false;
 
 static void record_flip_index(uint32_t idx, int64_t flip_arg) {
     if (idx >= ABS_MAX_BUFFERS) return;
@@ -667,6 +668,7 @@ int32_t overlay_init(void) {
     g_last_recorded_flip_idx = UINT32_MAX;
     g_last_recorded_flip_arg = INT64_MIN;
     g_force_redraw = true;
+    g_first_deferred_draw_logged = false;
 
     void *addr_register = NULL, *addr_flip = NULL;
     void *addr_gnm_normal_flip = NULL, *addr_gnm_flip = NULL;
@@ -773,6 +775,7 @@ void overlay_cleanup(void) {
     g_last_recorded_flip_idx = UINT32_MAX;
     g_last_recorded_flip_arg = INT64_MIN;
     g_force_redraw = false;
+    g_first_deferred_draw_logged = false;
     LOG_INFO("Overlay hooks removed");
 }
 
@@ -794,6 +797,13 @@ void overlay_poll_draw(void) {
     if (idx < 0 || idx >= ABS_MAX_BUFFERS || !g_overlay.buffers[idx]) return;
 
     overlay_draw_cb_t cb = g_draw_callback;
+    if (!g_first_deferred_draw_logged) {
+        g_first_deferred_draw_logged = true;
+        LOG_INFO("First deferred draw: target=%d current=%d prev=%d prevprev=%d buffers=%d seq=%llu fb=%p %ux%u pitch=%u tmode=%d",
+            idx, g_current_display_idx, g_prev_display_idx, g_prev_prev_display_idx,
+            g_overlay.buffer_count, (unsigned long long)sequence, g_overlay.buffers[idx],
+            g_overlay.width, g_overlay.height, g_overlay.pitch, g_overlay.tiling_mode);
+    }
     cb((uint32_t *)g_overlay.buffers[idx], g_overlay.pitch, g_overlay.width, g_overlay.height);
     g_last_drawn_sequence = seq;
     g_force_redraw = false;
