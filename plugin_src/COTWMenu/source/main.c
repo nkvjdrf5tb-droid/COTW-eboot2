@@ -352,6 +352,7 @@ static void process_pad_buttons(uint32_t buttons) {
     if (openPressed) {
         g_menuOpen = !g_menuOpen;
         g_menuIndex = 0;
+        overlay_request_redraw();
         if (g_menuOpen) {
             show_menu();
             if (!overlay_is_active())
@@ -360,10 +361,12 @@ static void process_pad_buttons(uint32_t buttons) {
     } else if (g_menuOpen) {
         if ((buttons & SCE_PAD_BUTTON_UP) && !(g_previousButtons & SCE_PAD_BUTTON_UP)) {
             g_menuIndex--;
+            overlay_request_redraw();
             if (g_menuIndex < 0) g_menuIndex = (int)(sizeof(g_menuItems) / sizeof(g_menuItems[0])) - 1;
             show_menu();
         } else if ((buttons & SCE_PAD_BUTTON_DOWN) && !(g_previousButtons & SCE_PAD_BUTTON_DOWN)) {
             g_menuIndex++;
+            overlay_request_redraw();
             if (g_menuIndex >= (int)(sizeof(g_menuItems) / sizeof(g_menuItems[0]))) g_menuIndex = 0;
             show_menu();
         } else if ((buttons & SCE_PAD_BUTTON_CROSS) && !(g_previousButtons & SCE_PAD_BUTTON_CROSS)) {
@@ -371,6 +374,7 @@ static void process_pad_buttons(uint32_t buttons) {
             if (g_menuOpen) show_menu();
         } else if ((buttons & SCE_PAD_BUTTON_CIRCLE) && !(g_previousButtons & SCE_PAD_BUTTON_CIRCLE)) {
             g_menuOpen = false;
+            overlay_request_redraw();
         }
     }
 
