@@ -108,38 +108,42 @@ static bool g_force_opaque = false;
  * Returns the handle (>= 0) or -1 if not found.
  */
 static int32_t find_module_handle(const char *name_substr) {
-    OrbisKernelModule handles[128];
+    /*
+     * Titles can have substantially more than 128 PRX modules loaded.
+     * sceKernelGetModuleList expects an entry count (not byte size), and
+     * returns ENOMEM if the caller's array is too small.
+     */
+    OrbisKernelModule handles[512];
     size_t available = 0;
-
     const size_t capacity = sizeof(handles) / sizeof(handles[0]);
     int32_t rc = sceKernelGetModuleList(handles, capacity, &available);
     if (rc != 0) {
-        LOG_WARN("sceKernelGetModuleList failed: 0x%08X", rc);
+        LOG_WARN("sceKernelGetModuleList(%zu entries) failed: 0x%08X",
+                 capacity, rc);
         return -1;
     }
 
-    /* sceKernelGetModuleList takes an entry count and returns an entry count. */
     size_t count = available;
     if (count > capacity) count = capacity;
-
-    LOG_DEBUG("Scanning %zu loaded modules for '%s'", count, name_substr);
+    LOG_INFO("Loaded module scan: %zu entries, looking for '%s'",
+             count, name_substr);
 
     for (size_t i = 0; i < count; i++) {
         OrbisKernelModuleInfo info;
         memset(&info, 0, sizeof(info));
         info.size = sizeof(info);
-
         rc = sceKernelGetModuleInfo(handles[i], &info);
         if (rc != 0) continue;
 
-        /* Check if the module name contains our substring */
         if (strstr(info.name, name_substr)) {
-            LOG_INFO("Found module '%s' handle=%u", info.name, handles[i]);
+            LOG_INFO("Found module '%s' handle=%u",
+                     info.name, handles[i]);
             return (int32_t)handles[i];
         }
     }
 
-    LOG_WARN("Module '%s' not found among %zu loaded modules", name_substr, count);
+    LOG_WARN("Module '%s' not found among %zu loaded modules",
+             name_substr, count);
     return -1;
 }
 
@@ -760,18 +764,35 @@ int32_t overlay_init(void) {
      * copy. PS4 Pro titles may present through the Neo-mode driver, so check
      * it explicitly rather than detouring an unused standard-driver export.
      */
+    /*
+     * Search both possible driver names. Do not stop at the first GNM module:
+     * PS4/Neo driver variants can coexist and expose different flip exports.
+     */
     int32_t gnm_handle = find_module_handle("ForNeoMode");
-    if (gnm_handle < 0)
-        gnm_handle = find_module_handle("GnmDriver");
-
     if (gnm_handle >= 0) {
-        LOG_INFO("Resolving GNM exports from loaded game module handle=%d", gnm_handle);
+        LOG_INFO("Resolving GNM exports from Neo module handle=%d", gnm_handle);
         sceKernelDlsym(gnm_handle,
             "sceGnmSubmitAndFlipCommandBuffers", &addr_gnm_normal_flip);
         sceKernelDlsym(gnm_handle,
             "sceGnmSubmitAndFlipCommandBuffersForWorkload", &addr_gnm_flip);
-    } else {
-        /* Only load the standard driver if no game GNM module was found. */
+    }
+
+    if (!addr_gnm_normal_flip || !addr_gnm_flip) {
+        int32_t standard_handle = find_module_handle("GnmDriver");
+        if (standard_handle >= 0 && standard_handle != gnm_handle) {
+            LOG_INFO("Resolving remaining GNM exports from driver handle=%d",
+                     standard_handle);
+            if (!addr_gnm_normal_flip)
+                sceKernelDlsym(standard_handle,
+                    "sceGnmSubmitAndFlipCommandBuffers", &addr_gnm_normal_flip);
+            if (!addr_gnm_flip)
+                sceKernelDlsym(standard_handle,
+                    "sceGnmSubmitAndFlipCommandBuffersForWorkload", &addr_gnm_flip);
+        }
+    }
+
+    if (!addr_gnm_normal_flip && !addr_gnm_flip) {
+        /* Last resort: load the standard driver only after loaded-module scans. */
         gnm_handle = sceKernelLoadStartModule(
             "libSceGnmDriver.sprx", 0, NULL, 0, NULL, NULL);
         if (gnm_handle >= 0) {
@@ -782,6 +803,9 @@ int32_t overlay_init(void) {
                 "sceGnmSubmitAndFlipCommandBuffersForWorkload", &addr_gnm_flip);
         }
     }
+
+    LOG_INFO("GNM exports: standard=%p workload=%p",
+             addr_gnm_normal_flip, addr_gnm_flip);
 
     /*
      * Strategy 2: If direct load failed, scan loaded modules to find
@@ -821,11 +845,15 @@ int32_t overlay_init(void) {
 
     if (addr_register) {
         Detour_Construct(&g_hook_register_buffers, DetourMode_x64);
-        Detour_DetourFunction(&g_hook_register_buffers,
+        void *stub = Detour_DetourFunction(&g_hook_register_buffers,
             (uint64_t)addr_register, hooked_register_buffers);
-        g_orig_register_buffers =
-            (sceVideoOutRegisterBuffers_t)g_hook_register_buffers.StubPtr;
-        LOG_INFO("Hooked sceVideoOutRegisterBuffers @ %p", addr_register);
+        g_orig_register_buffers = (sceVideoOutRegisterBuffers_t)stub;
+        if (stub)
+            LOG_INFO("Hooked sceVideoOutRegisterBuffers @ %p stub=%p",
+                     addr_register, stub);
+        else
+            LOG_ERROR("Detour failed for sceVideoOutRegisterBuffers @ %p",
+                      addr_register);
     } else {
         LOG_ERROR("Failed to resolve sceVideoOutRegisterBuffers");
     }
@@ -839,25 +867,38 @@ int32_t overlay_init(void) {
      */
     if (addr_gnm_flip) {
         Detour_Construct(&g_hook_gnm_submit_flip, DetourMode_x64);
-        Detour_DetourFunction(&g_hook_gnm_submit_flip,
+        void *stub = Detour_DetourFunction(&g_hook_gnm_submit_flip,
             (uint64_t)addr_gnm_flip, hooked_gnm_submit_flip);
         g_orig_gnm_submit_flip =
-            (sceGnmSubmitAndFlipCommandBuffersForWorkload_t)g_hook_gnm_submit_flip.StubPtr;
-        LOG_INFO("Hooked GNM workload flip @ %p", addr_gnm_flip);
+            (sceGnmSubmitAndFlipCommandBuffersForWorkload_t)stub;
+        if (stub)
+            LOG_INFO("Hooked GNM workload flip @ %p stub=%p",
+                     addr_gnm_flip, stub);
+        else
+            LOG_ERROR("Detour failed for GNM workload flip @ %p",
+                      addr_gnm_flip);
     } else if (addr_gnm_normal_flip) {
         Detour_Construct(&g_hook_gnm_normal_flip, DetourMode_x64);
-        Detour_DetourFunction(&g_hook_gnm_normal_flip,
+        void *stub = Detour_DetourFunction(&g_hook_gnm_normal_flip,
             (uint64_t)addr_gnm_normal_flip, hooked_gnm_normal_submit_flip);
         g_orig_gnm_normal_flip =
-            (sceGnmSubmitAndFlipCommandBuffers_t)g_hook_gnm_normal_flip.StubPtr;
-        LOG_INFO("Hooked standard GNM flip @ %p", addr_gnm_normal_flip);
+            (sceGnmSubmitAndFlipCommandBuffers_t)stub;
+        if (stub)
+            LOG_INFO("Hooked standard GNM flip @ %p stub=%p",
+                     addr_gnm_normal_flip, stub);
+        else
+            LOG_ERROR("Detour failed for standard GNM flip @ %p",
+                      addr_gnm_normal_flip);
     } else if (addr_flip) {
         Detour_Construct(&g_hook_submit_flip, DetourMode_x64);
-        Detour_DetourFunction(&g_hook_submit_flip,
+        void *stub = Detour_DetourFunction(&g_hook_submit_flip,
             (uint64_t)addr_flip, hooked_submit_flip);
-        g_orig_submit_flip =
-            (sceVideoOutSubmitFlip_t)g_hook_submit_flip.StubPtr;
-        LOG_INFO("Hooked sceVideoOutSubmitFlip fallback @ %p", addr_flip);
+        g_orig_submit_flip = (sceVideoOutSubmitFlip_t)stub;
+        if (stub)
+            LOG_INFO("Hooked sceVideoOutSubmitFlip fallback @ %p stub=%p",
+                     addr_flip, stub);
+        else
+            LOG_ERROR("Detour failed for sceVideoOutSubmitFlip @ %p", addr_flip);
     } else {
         LOG_ERROR("No supported flip function resolved");
     }
