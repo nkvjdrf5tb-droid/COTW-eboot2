@@ -203,10 +203,10 @@ static int32_t hooked_register_buffers(
  * Bank (numBanks=16, from EgBasedLib::ComputeBankFromCoord):
  *   tx = x / (8 * bankWidth * numPipes) = x / 64
  *   ty = y / (8 * bankHeight)           = y / 8
- *   bankBit0 = tx[0] ^ ty[3]  → x[6] ^ y[6]
- *   bankBit1 = tx[1] ^ ty[2] ^ ty[3]  → x[7] ^ y[5] ^ y[6]
- *   bankBit2 = tx[2] ^ ty[1]  → x[8] ^ y[4]
- *   bankBit3 = tx[3] ^ ty[0]  → x[9] ^ y[3]
+ *   bankBit0 = tx[0] ^ ty[3]  → x[6] ^ y[9]
+ *   bankBit1 = tx[1] ^ ty[2] ^ ty[3]  → x[7] ^ y[8] ^ y[9]
+ *   bankBit2 = tx[2] ^ ty[1]  → x[8] ^ y[7]
+ *   bankBit3 = tx[3] ^ ty[0]  → x[9] ^ y[6]
  *
  * Macro-tile: 128px wide × 64px tall
  *   pitch  = 8 * bankWidth * numPipes * macroAspect = 8*1*8*2 = 128
@@ -251,10 +251,12 @@ static inline void overlay_put_pixel(uint32_t *fb, int x, int y,
 
         /* Bank: numBanks=16 (4 bits)
          * tx = x / 64, ty = y / 8 */
-        uint32_t bankBit0 = ((ux >> 6) ^ (uy >> 6)) & 1;
-        uint32_t bankBit1 = ((ux >> 7) ^ (uy >> 5) ^ (uy >> 6)) & 1;
-        uint32_t bankBit2 = ((ux >> 8) ^ (uy >> 4)) & 1;
-        uint32_t bankBit3 = ((ux >> 9) ^ (uy >> 3)) & 1;
+        uint32_t tx = ux >> 6;
+        uint32_t ty = uy >> 3;
+        uint32_t bankBit0 = ((tx >> 0) ^ (ty >> 3)) & 1;
+        uint32_t bankBit1 = ((tx >> 1) ^ (ty >> 2) ^ (ty >> 3)) & 1;
+        uint32_t bankBit2 = ((tx >> 2) ^ (ty >> 1)) & 1;
+        uint32_t bankBit3 = ((tx >> 3) ^ (ty >> 0)) & 1;
         uint32_t bank = bankBit0
                       | (bankBit1 << 1)
                       | (bankBit2 << 2)
