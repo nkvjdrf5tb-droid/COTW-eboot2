@@ -57,6 +57,9 @@ static void set_menu_status(const char *message) {
     snprintf(g_menuStatus, sizeof(g_menuStatus), "%s", message);
 }
 static uint32_t g_previousButtons = 0;
+static uint32_t g_lastLoggedButtons = 0xffffffffU;
+static bool g_readHookFirstLogged = false;
+static bool g_readStateHookFirstLogged = false;
 static void draw_menu_overlay(uint32_t *fb, uint32_t pitch, uint32_t width, uint32_t height);
 
 static const char *g_menuItems[] = {
@@ -383,8 +386,21 @@ static void process_pad_buttons(uint32_t buttons) {
 
 int32_t scePadRead_hook(int32_t handle, ScePadData *data, int32_t num) {
     int32_t ret = scePadReadExt(handle, data, num);
+    if (!g_readHookFirstLogged) {
+        final_printf("[COTWMenu][INPUT] scePadRead hook entered handle=%d num=%d ret=%d data=%p\\n",
+                     handle, num, ret, data);
+        g_readHookFirstLogged = true;
+    }
     if (ret > 0 && data) {
-        for (int i = 0; i < ret; i++) process_pad_buttons(data[i].buttons);
+        for (int i = 0; i < ret; i++) {
+            uint32_t buttons = data[i].buttons;
+            if (buttons != g_lastLoggedButtons) {
+                final_printf("[COTWMenu][INPUT] scePadRead buttons=0x%08x connected=%u\\n",
+                             buttons, data[i].connected ? 1U : 0U);
+                g_lastLoggedButtons = buttons;
+            }
+            process_pad_buttons(buttons);
+        }
     }
     overlay_poll_draw();
     return ret;
@@ -392,7 +408,17 @@ int32_t scePadRead_hook(int32_t handle, ScePadData *data, int32_t num) {
 
 int32_t scePadReadState_hook(int32_t handle, ScePadData *data) {
     int32_t ret = scePadReadStateExt(handle, data);
+    if (!g_readStateHookFirstLogged) {
+        final_printf("[COTWMenu][INPUT] scePadReadState hook entered handle=%d ret=%d data=%p\\n",
+                     handle, ret, data);
+        g_readStateHookFirstLogged = true;
+    }
     if (ret != 0 || !data) return ret;
+    if (data->buttons != g_lastLoggedButtons) {
+        final_printf("[COTWMenu][INPUT] scePadReadState buttons=0x%08x connected=%u\\n",
+                     data->buttons, data->connected ? 1U : 0U);
+        g_lastLoggedButtons = data->buttons;
+    }
     process_pad_buttons(data->buttons);
     overlay_poll_draw();
     return ret;
@@ -443,6 +469,12 @@ s32 attr_public plugin_load(s32 argc, const char *argv[]) {
 
     HOOK32(scePadRead);
     HOOK32(scePadReadState);
+    final_printf("[COTWMenu][INPUT] hook setup read fn=%p stub=%p trampoline=%p; state fn=%p stub=%p trampoline=%p\\n",
+        (void *)Detour_scePadRead.FunctionPtr, Detour_scePadRead.StubPtr,
+        Detour_scePadRead.TrampolinePtr, (void *)Detour_scePadReadState.FunctionPtr,
+        Detour_scePadReadState.StubPtr, Detour_scePadReadState.TrampolinePtr);
+    final_printf("[COTWMenu][INPUT] ext read=%p ext state=%p\\n",
+        (void *)scePadReadExt, (void *)scePadReadStateExt);
 
     /* Register the full-screen renderer before installing VideoOut hooks. */
     overlay_set_draw_callback(draw_menu_overlay);
