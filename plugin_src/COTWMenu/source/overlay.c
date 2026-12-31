@@ -801,7 +801,7 @@ void overlay_poll_draw(void) {
         g_first_deferred_draw_logged = true;
         LOG_INFO("First deferred draw: target=%d current=%d prev=%d prevprev=%d buffers=%d seq=%llu fb=%p %ux%u pitch=%u tmode=%d",
             idx, g_current_display_idx, g_prev_display_idx, g_prev_prev_display_idx,
-            g_overlay.buffer_count, (unsigned long long)sequence, g_overlay.buffers[idx],
+            g_overlay.buffer_count, (unsigned long long)seq, g_overlay.buffers[idx],
             g_overlay.width, g_overlay.height, g_overlay.pitch, g_overlay.tiling_mode);
     }
     cb((uint32_t *)g_overlay.buffers[idx], g_overlay.pitch, g_overlay.width, g_overlay.height);
