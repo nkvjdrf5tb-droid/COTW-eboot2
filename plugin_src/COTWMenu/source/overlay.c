@@ -62,6 +62,7 @@ static overlay_draw_cb_t g_draw_callback = NULL;
 
 /* VideoOut status identifies the buffer actually being scanned out. */
 static uint64_t g_last_flip_us = 0;
+static int32_t g_last_flipped_idx = -1;
 static uint64_t g_last_observed_flip_num = UINT64_MAX;
 static uint64_t g_last_drawn_flip_num = UINT64_MAX;
 static int32_t g_last_drawn_buffer = -1;
@@ -689,6 +690,7 @@ void overlay_cleanup(void) {
     g_last_drawn_flip_num = UINT64_MAX;
     g_last_drawn_buffer = -1;
     g_last_flip_us = 0;
+    g_last_flipped_idx = -1;
     g_force_redraw = false;
 
     LOG_INFO("Overlay hooks removed");
@@ -715,6 +717,7 @@ void overlay_poll_draw(void) {
     int32_t idx = status.currentBuffer;
     if (idx < 0 || idx >= ABS_MAX_BUFFERS || !g_overlay.buffers[idx]) return;
 
+    g_last_flipped_idx = idx;
     uint64_t now = sceKernelGetProcessTime();
     if (status.num != g_last_observed_flip_num) {
         g_last_observed_flip_num = status.num;
