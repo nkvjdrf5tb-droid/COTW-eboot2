@@ -26,7 +26,7 @@ public class DumpGraphics extends ghidra.app.script.GhidraScript {
         DecompInterface decomp = new DecompInterface();
         decomp.openProgram(currentProgram);
         Set<String> dumped = new HashSet<String>();
-        int maxFunctions = 100;
+        int maxFunctions = 40;
         try (FileWriter out = new FileWriter(getScriptArgs()[0])) {
             for (String library : external.getExternalLibraryNames()) {
                 if (library == null ||
