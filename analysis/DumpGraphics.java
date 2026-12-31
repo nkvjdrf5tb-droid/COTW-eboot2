@@ -88,7 +88,7 @@ public class DumpGraphics extends ghidra.app.script.GhidraScript {
                 out.write("Loaded RELRO at 0x"+Long.toHexString(relroVa)+" size=0x"+Long.toHexString(relroSize)+"\n");
             }
             AutoAnalysisManager mgr=AutoAnalysisManager.getAnalysisManager(currentProgram);
-            mgr.reAnalyzeAll(monitor); mgr.startAnalysis(monitor);
+            mgr.reAnalyzeAll(currentProgram.getMemory().getAllInitializedAddressSet()); mgr.startAnalysis(monitor);
             DecompInterface decomp=new DecompInterface(); decomp.openProgram(currentProgram);
             Set<String> dumped=new HashSet<String>();
             for(Map.Entry<String,Long> e:gotByName.entrySet()){
