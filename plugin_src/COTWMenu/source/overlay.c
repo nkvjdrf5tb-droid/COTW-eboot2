@@ -395,8 +395,8 @@ static inline uint32_t tile_span_offset(uint32_t ux, uint32_t uy,
 
     uint32_t mtIdx = mtY * mtRow + (ux >> 7);
 
-    /* 128x64 macro tile = 32768 bytes (8 pipes x 16 banks). */
-    return (mtIdx << 15) | (bank << 9) | (pipe << 6) | pix_y;
+    /* 128x64 macro tile = 8192 uint32_t pixels = 32768 bytes. */
+    return (mtIdx << 13) | (bank << 9) | (pipe << 6) | pix_y;
 }
 
 /* ─── Drawing Primitives ─────────────────────────────────────────── */
