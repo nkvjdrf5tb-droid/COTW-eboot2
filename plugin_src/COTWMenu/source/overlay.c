@@ -149,17 +149,23 @@ static int32_t hooked_register_buffers(
     int32_t handle, int32_t startIndex, void *const *addresses,
     int32_t bufferNum, const OrbisVideoOutBufferAttribute *attribute)
 {
-    LOG_INFO("sceVideoOutRegisterBuffers: handle=%d start=%d num=%d",
-        handle, startIndex, bufferNum);
+    if (!g_orig_register_buffers) return -1;
 
-    if (attribute) {
-        LOG_INFO("  attr: %ux%u pitch=%u tmode=%d fmt=0x%08X",
-            attribute->width, attribute->height,
-            attribute->pixelPitch, attribute->tmode, attribute->format);
+    /* Let VideoOut accept the registration before retaining any pointers. */
+    int32_t ret = g_orig_register_buffers(handle, startIndex, addresses,
+                                          bufferNum, attribute);
+    if (ret < 0) {
+        LOG_WARN("sceVideoOutRegisterBuffers failed: rc=0x%08X", ret);
+        return ret;
     }
 
-    /* Capture framebuffer info — store by absolute buffer index */
     if (addresses && bufferNum > 0 && attribute) {
+        /* A new slot-zero registration replaces the prior swap chain. */
+        if (startIndex == 0) {
+            memset(g_overlay.buffers, 0, sizeof(g_overlay.buffers));
+            g_overlay.buffer_count = 0;
+        }
+
         g_overlay.video_handle = handle;
         g_overlay.width        = attribute->width;
         g_overlay.height       = attribute->height;
@@ -168,26 +174,21 @@ static int32_t hooked_register_buffers(
 
         int32_t stored = 0;
         for (int32_t i = 0; i < bufferNum; i++) {
-            int32_t abs_idx = startIndex + i;
-            if (abs_idx >= 0 && abs_idx < ABS_MAX_BUFFERS) {
-                g_overlay.buffers[abs_idx] = addresses[i];
+            int32_t idx = startIndex + i;
+            if (idx >= 0 && idx < ABS_MAX_BUFFERS && addresses[i]) {
+                if (!g_overlay.buffers[idx]) g_overlay.buffer_count++;
+                g_overlay.buffers[idx] = addresses[i];
                 stored++;
-                LOG_DEBUG("  buffer[abs %d] = %p", abs_idx, addresses[i]);
             }
         }
-        g_overlay.buffer_count += stored;
 
-        LOG_INFO("Captured %d buffers (%ux%u pitch=%u tmode=%d start=%d total=%d)",
-            stored, g_overlay.width, g_overlay.height,
+        LOG_INFO("Captured %d registered buffers: handle=%d %ux%u pitch=%u tmode=%d start=%d total=%d",
+            stored, handle, g_overlay.width, g_overlay.height,
             g_overlay.pitch, g_overlay.tiling_mode, startIndex,
             g_overlay.buffer_count);
     }
 
-    if (!g_orig_register_buffers) {
-        return -1;
-    }
-    return g_orig_register_buffers(handle, startIndex, addresses,
-                                   bufferNum, attribute);
+    return ret;
 }
 
 /* ─── Hooked: sceVideoOutSubmitFlip ──────────────────────────────── */
