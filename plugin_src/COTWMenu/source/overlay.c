@@ -612,20 +612,28 @@ int32_t overlay_init(void) {
     void *addr_register = NULL;
     void *addr_get_flip_status = NULL;
 
-    int32_t video_handle = sceKernelLoadStartModule(
-        "libSceVideoOut.sprx", 0, NULL, 0, NULL, NULL);
+    /*
+     * The game imports libSceVideoOut.prx itself. Resolve that already-loaded
+     * module first so the detour patches the exact export the game calls.
+     * Loading libSceVideoOut.sprx first can select a second module instance.
+     */
+    int32_t video_handle = find_module_handle("libSceVideoOut");
     if (video_handle >= 0) {
+        LOG_INFO("Resolving VideoOut exports from loaded game module handle=%d",
+                 video_handle);
         sceKernelDlsym(video_handle, "sceVideoOutRegisterBuffers", &addr_register);
         sceKernelDlsym(video_handle, "sceVideoOutGetFlipStatus", &addr_get_flip_status);
     }
 
     if (!addr_register || !addr_get_flip_status) {
-        int32_t found = find_module_handle("libSceVideoOut");
-        if (found >= 0) {
+        video_handle = sceKernelLoadStartModule(
+            "libSceVideoOut.sprx", 0, NULL, 0, NULL, NULL);
+        if (video_handle >= 0) {
+            LOG_WARN("Loaded fallback VideoOut module handle=%d", video_handle);
             if (!addr_register)
-                sceKernelDlsym(found, "sceVideoOutRegisterBuffers", &addr_register);
+                sceKernelDlsym(video_handle, "sceVideoOutRegisterBuffers", &addr_register);
             if (!addr_get_flip_status)
-                sceKernelDlsym(found, "sceVideoOutGetFlipStatus", &addr_get_flip_status);
+                sceKernelDlsym(video_handle, "sceVideoOutGetFlipStatus", &addr_get_flip_status);
         }
     }
 
@@ -637,6 +645,16 @@ int32_t overlay_init(void) {
                 sceKernelDlsym(video_handle, "sceVideoOutRegisterBuffers", &addr_register);
             if (!addr_get_flip_status)
                 sceKernelDlsym(video_handle, "sceVideoOutGetFlipStatus", &addr_get_flip_status);
+        }
+    }
+
+    if (!addr_register || !addr_get_flip_status) {
+        int32_t found = find_module_handle("libSceVideoOut");
+        if (found >= 0) {
+            if (!addr_register)
+                sceKernelDlsym(found, "sceVideoOutRegisterBuffers", &addr_register);
+            if (!addr_get_flip_status)
+                sceKernelDlsym(found, "sceVideoOutGetFlipStatus", &addr_get_flip_status);
         }
     }
 
